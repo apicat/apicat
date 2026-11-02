@@ -23,7 +23,7 @@ export function Panel({
   action,
   className,
 }: {
-  title?: string
+  title?: ReactNode
   children: ReactNode
   action?: ReactNode
   className?: string
@@ -109,11 +109,11 @@ export function Empty({
     </div>
   )
 }
-function TypeLabel({ schema }: { schema: Schema }) {
+function TypeLabel({ schema }: { schema: Partial<Schema> }) {
   const { t } = useI18n()
   return (
-    <div className="space-y-1">
-      <code className="text-xs text-info">
+    <div className="flex flex-col items-start gap-1">
+      <code className="block text-xs leading-5 text-info">
         {schema.Type || (schema.Properties?.length ? 'object' : '—')}
         {schema.Format && `<${schema.Format}>`}
       </code>
@@ -122,7 +122,7 @@ function TypeLabel({ schema }: { schema: Schema }) {
       {schema.IsRef && (
         <Link
           className="block max-w-44 truncate text-xs text-info underline"
-          to={`/components?type=schemas&name=${encodeURIComponent(schema.RefName)}`}
+          to={`/components?type=schemas&name=${encodeURIComponent(schema.RefName || '')}`}
         >
           {schema.RefName}
         </Link>
@@ -131,10 +131,18 @@ function TypeLabel({ schema }: { schema: Schema }) {
   )
 }
 export function SchemaTree({ schema }: { schema: Schema | null }) {
+  return schema ? <SchemaTable schemas={[schema]} /> : null
+}
+function SchemaTable({
+  schemas,
+  parameterTable = false,
+}: {
+  schemas: Partial<Schema>[]
+  parameterTable?: boolean
+}) {
   const { t } = useI18n()
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
-  if (!schema) return null
-  function rows(s: Schema, name: string, key: string, depth: number): ReactNode {
+  function rows(s: Partial<Schema>, name: string, key: string, depth: number): ReactNode {
     const children: { s: Schema; name: string; key: string }[] = []
     s.Properties?.forEach((p, i) => children.push({ s: p, name: p.Name, key: `${key}.p${i}` }))
     if (s.Items) children.push({ s: s.Items, name: 'items[]', key: `${key}.items` })
@@ -179,18 +187,22 @@ export function SchemaTree({ schema }: { schema: Schema | null }) {
               ) : (
                 <span className="w-3.5 shrink-0" />
               )}
-              <code className="break-all text-xs font-medium">{name || 'root'}</code>
+              <code className="break-all text-xs font-medium leading-5">{name || 'root'}</code>
             </div>
           </td>
           <td className="p-3 align-top">
             <TypeLabel schema={s} />
           </td>
-          <td className="p-3 align-top text-xs">
+          <td className="p-3 align-top text-xs leading-5">
             {s.Required ? <span className="text-secondary-text">{t('必填')}</span> : '—'}
           </td>
-          <td className="min-w-52 p-3 align-top text-xs">
+          <td className="min-w-52 p-3 align-top text-xs leading-5 [&>.markdown]:leading-5">
             <Markdown>{s.Description}</Markdown>
-            {s.Name && !s.Description && <span className="text-warning">{t('缺少字段描述')}</span>}
+            {s.Name && !s.Description && (
+              <span className="text-warning">
+                {t(parameterTable && depth === 0 ? '缺少参数描述' : '缺少字段描述')}
+              </span>
+            )}
             {s.Recursive && <p className="text-muted-foreground">{t('递归引用')}</p>}
             {s.Truncated && <p className="text-muted-foreground">{t('已达到展示深度上限')}</p>}
             {s.Enum?.length ? (
@@ -203,8 +215,8 @@ export function SchemaTree({ schema }: { schema: Schema | null }) {
             ))}
           </td>
           <td className="max-w-52 p-3 align-top">
-            <pre className="whitespace-pre-wrap break-all text-xs">{s.Example || '—'}</pre>
-            {s.Default !== '' && (
+            <pre className="whitespace-pre-wrap break-all text-xs leading-5">{s.Example || '—'}</pre>
+            {s.Default != null && s.Default !== '' && (
               <p className="mt-2 text-xs text-muted-foreground">default: {s.Default}</p>
             )}
           </td>
@@ -225,43 +237,72 @@ export function SchemaTree({ schema }: { schema: Schema | null }) {
             <th className="px-3 pb-3 font-medium">{t('示例 / 默认值')}</th>
           </tr>
         </thead>
-        <tbody>{rows(schema, schema.Name || 'root', 'root', 0)}</tbody>
+        <tbody>
+          {schemas.map((schema, index) => rows(schema, schema.Name || 'root', `root${index}`, 0))}
+        </tbody>
       </table>
     </div>
   )
 }
-export function Parameters({ parameters }: { parameters: Parameter[] | null }) {
+export function Parameters({
+  parameters,
+  title,
+}: {
+  parameters: Parameter[] | null
+  title?: string
+}) {
   const { t } = useI18n()
   if (!parameters?.length) return null
+  const groups = new Map<string, Partial<Schema>[]>()
+  for (const parameter of parameters) {
+    const schemas = groups.get(parameter.In) ?? []
+    schemas.push({
+      ...parameter.Schema,
+      Name: parameter.Name,
+      Description: parameter.Description || parameter.Schema?.Description,
+      Required: parameter.Required,
+      Deprecated: parameter.Deprecated || parameter.Schema?.Deprecated,
+      Example: parameter.Example || parameter.Schema?.Example,
+    })
+    groups.set(parameter.In, schemas)
+  }
   return (
     <div className="space-y-5">
-      {parameters.map((p) => (
-        <div key={`${p.In}:${p.Name}`} className="rounded-lg border p-4">
-          <div className="mb-2 flex items-center gap-2">
-            <code className="font-semibold">{p.Name}</code>
-            <Badge variant="secondary">{p.In}</Badge>
-            {p.Required && <Badge variant="outline">{t('必填')}</Badge>}
-            {p.Deprecated && <Badge variant="outline">{t('已弃用')}</Badge>}
-          </div>
-          <div className="mb-3 text-sm text-muted-foreground">
-            <Markdown>{p.Description}</Markdown>
-            {!p.Description && <span className="text-warning">{t('缺少参数描述')}</span>}
-          </div>
-          <SchemaTree schema={p.Schema} />
-        </div>
+      {Array.from(groups, ([location, schemas]) => (
+        <Panel
+          key={location}
+          title={
+            <span className="inline-flex items-center gap-2">
+              {title ?? t('请求参数')}
+              <Badge variant="secondary" className="font-mono">
+                {location}
+              </Badge>
+            </span>
+          }
+        >
+          <SchemaTable schemas={schemas} parameterTable />
+        </Panel>
       ))}
     </div>
   )
 }
-export function MediaContent({ content }: { content: Media[] | null }) {
+function MediaContent({
+  content,
+  showMediaType,
+}: {
+  content: Media[] | null
+  showMediaType: boolean
+}) {
   const { t } = useI18n()
   return (
     <div className="space-y-4">
       {content?.map((mt) => (
         <div key={mt.MediaType}>
-          <Badge variant="secondary" className="mb-3 font-mono">
-            {mt.MediaType}
-          </Badge>
+          {showMediaType && (
+            <Badge variant="secondary" className="mb-3 font-mono">
+              {mt.MediaType}
+            </Badge>
+          )}
           <SchemaTree schema={mt.Schema} />
           {mt.Example && (
             <div className="mt-3">
@@ -273,16 +314,68 @@ export function MediaContent({ content }: { content: Media[] | null }) {
     </div>
   )
 }
+function ResponseStatus({ status }: { status: string }) {
+  const colors: Record<string, string> = {
+    '2': 'border-success/20 bg-success/10 text-success',
+    '3': 'border-info/20 bg-info/10 text-info',
+    '4': 'border-warning/20 bg-warning/10 text-warning',
+    '5': 'border-danger/20 bg-danger/10 text-danger',
+  }
+  const color = /^[1-5](?:\d{2}|XX)$/i.test(status) ? colors[status[0]] : undefined
+  return (
+    <Badge variant="secondary" className={cn('font-mono tabular-nums', color)}>
+      {status}
+    </Badge>
+  )
+}
+export function MediaDoc({
+  title,
+  statusCode,
+  description,
+  content,
+  required = false,
+}: {
+  title: string
+  statusCode?: string
+  description: string
+  content: Media[] | null
+  required?: boolean
+}) {
+  const { t } = useI18n()
+  const singleMedia = content?.length === 1 ? content[0] : null
+  return (
+    <Panel
+      title={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          {title}
+          {statusCode && <ResponseStatus status={statusCode} />}
+          {required && <Badge variant="outline">{t('必填')}</Badge>}
+          {singleMedia && (
+            <Badge variant="secondary" className="font-mono">
+              {singleMedia.MediaType}
+            </Badge>
+          )}
+        </span>
+      }
+    >
+      {description && (
+        <div className={cn('text-sm text-muted-foreground', content?.length && 'mb-4')}>
+          <Markdown>{description}</Markdown>
+        </div>
+      )}
+      <MediaContent content={content} showMediaType={!singleMedia} />
+    </Panel>
+  )
+}
 export function BodyDoc({ body }: { body: RequestBody | null }) {
   const { t } = useI18n()
   return body ? (
-    <div className="space-y-3">
-      <div className="flex gap-2">
-        {body.Required && <Badge variant="outline">{t('必填')}</Badge>}
-        <Markdown>{body.Description}</Markdown>
-      </div>
-      <MediaContent content={body.Content} />
-    </div>
+    <MediaDoc
+      title={t('请求体')}
+      description={body.Description}
+      content={body.Content}
+      required={body.Required}
+    />
   ) : null
 }
 export function EndpointDoc({ endpoint }: { endpoint: Endpoint }) {
@@ -300,23 +393,16 @@ export function EndpointDoc({ endpoint }: { endpoint: Endpoint }) {
         </div>
       ) : null}
       <Markdown>{endpoint.Description}</Markdown>
-      {endpoint.Parameters?.length ? (
-        <Panel title={t('请求参数')}>
-          <Parameters parameters={endpoint.Parameters} />
-        </Panel>
-      ) : null}
-      {endpoint.RequestBody && (
-        <Panel title={t('请求体')}>
-          <BodyDoc body={endpoint.RequestBody} />
-        </Panel>
-      )}
+      <Parameters parameters={endpoint.Parameters} />
+      <BodyDoc body={endpoint.RequestBody} />
       {endpoint.Responses?.map((r) => (
-        <Panel key={r.StatusCode} title={t('响应 {status}', { status: r.StatusCode })}>
-          <div className="mb-4 text-muted-foreground">
-            <Markdown>{r.Description}</Markdown>
-          </div>
-          <MediaContent content={r.Content} />
-        </Panel>
+        <MediaDoc
+          key={r.StatusCode}
+          title={t('响应')}
+          statusCode={r.StatusCode}
+          description={r.Description}
+          content={r.Content}
+        />
       ))}
     </div>
   )

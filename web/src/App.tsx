@@ -50,7 +50,7 @@ import {
   Empty,
   EndpointDoc,
   Markdown,
-  MediaContent,
+  MediaDoc,
   Method,
   Panel,
   Parameters,
@@ -562,21 +562,14 @@ function Components() {
             <SchemaTree schema={component.Schema} />
           </Panel>
         )}
-        {component.Parameters && (
-          <Panel title={t('参数')}>
-            <Parameters parameters={component.Parameters} />
-          </Panel>
-        )}
-        {component.RequestBody && (
-          <Panel title={t('请求体')}>
-            <BodyDoc body={component.RequestBody} />
-          </Panel>
-        )}
+        <Parameters parameters={component.Parameters} title={t('参数')} />
+        <BodyDoc body={component.RequestBody} />
         {component.Response && (
-          <Panel title={t('响应')}>
-            <Markdown>{component.Response.Description}</Markdown>
-            <MediaContent content={component.Response.Content} />
-          </Panel>
+          <MediaDoc
+            title={t('响应')}
+            description={component.Response.Description}
+            content={component.Response.Content}
+          />
         )}
         <Code label={t('完整定义 · YAML')} value={component.Definition} />
       </div>
