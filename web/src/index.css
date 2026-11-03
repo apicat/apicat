@@ -173,10 +173,13 @@
   font-size: 12px;
 }
 .markdown :not(pre) > code {
-  background: var(--muted);
+  background: var(--hover);
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
-  padding: 0.15em 0.35em;
+  padding: 0.15em 0.4em;
   font-size: 0.9em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .markdown table {
   display: block;
