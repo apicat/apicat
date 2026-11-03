@@ -33,6 +33,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { Brand } from '@/components/brand'
+import { CopyableCode } from '@/components/copyable-code'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -503,7 +504,7 @@ function Endpoints() {
       <div className="mb-6">
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <Method method={endpoint.Method} />
-          <code className="break-all text-sm text-muted-foreground">{endpoint.Path}</code>
+          <CopyableCode value={endpoint.Path} className="text-sm text-muted-foreground" />
           {endpoint.Deprecated && <Badge variant="destructive">{t('已弃用')}</Badge>}
         </div>
         <h1 className="text-2xl font-semibold tracking-tight">

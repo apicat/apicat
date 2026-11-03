@@ -7,6 +7,7 @@ import remarkGfm from 'remark-gfm'
 import { ChevronDown, ChevronRight, Copy, Check, FileCode2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CopyableCode } from '@/components/copyable-code'
 import { cn } from '@/lib/utils'
 import type { Schema, Parameter, Media, RequestBody, Endpoint } from '@/lib/types'
 
@@ -194,7 +195,11 @@ function SchemaTable({
               ) : (
                 <span className="w-3.5 shrink-0" />
               )}
-              <code className="break-all text-xs font-medium leading-5">{name || 'root'}</code>
+              {s.Name && name === s.Name ? (
+                <CopyableCode value={name} className="text-xs font-medium leading-5" />
+              ) : (
+                <code className="break-all text-xs font-medium leading-5">{name || 'root'}</code>
+              )}
             </div>
           </td>
           <td className="p-3 align-top">
