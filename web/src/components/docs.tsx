@@ -1,5 +1,5 @@
 import { lintDetail } from '@/lib/lint-messages'
-import { useI18n } from '@/lib/i18n'
+import { useI18n, type MessageKey } from '@/lib/i18n'
 import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
@@ -19,11 +19,13 @@ export function Markdown({ children }: { children?: string }) {
 }
 export function Panel({
   title,
+  subtitle,
   children,
   action,
   className,
 }: {
   title?: ReactNode
+  subtitle?: ReactNode
   children: ReactNode
   action?: ReactNode
   className?: string
@@ -32,7 +34,12 @@ export function Panel({
     <section className={cn('rounded-xl border bg-card shadow-panel', className)}>
       {title && (
         <div className="flex items-center justify-between border-b px-5 py-3.5">
-          <h2 className="text-base font-semibold">{title}</h2>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold">{title}</h2>
+            {subtitle && (
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{subtitle}</p>
+            )}
+          </div>
           {action}
         </div>
       )}
@@ -215,7 +222,9 @@ function SchemaTable({
             ))}
           </td>
           <td className="max-w-52 p-3 align-top">
-            <pre className="whitespace-pre-wrap break-all text-xs leading-5">{s.Example || '—'}</pre>
+            <pre className="whitespace-pre-wrap break-all text-xs leading-5">
+              {s.Example || '—'}
+            </pre>
             {s.Default != null && s.Default !== '' && (
               <p className="mt-2 text-xs text-muted-foreground">default: {s.Default}</p>
             )}
@@ -244,12 +253,30 @@ function SchemaTable({
     </div>
   )
 }
+const parameterLocations: Record<string, { title: MessageKey; hint: MessageKey; order: number }> = {
+  path: { title: '路径参数', hint: '替换 URL 路径中的占位符。', order: 0 },
+  query: { title: '查询参数', hint: '拼接在 URL 的 ? 后，多个参数用 & 分隔。', order: 1 },
+  header: { title: '请求头', hint: '随 HTTP 请求头发送。', order: 2 },
+  cookie: { title: 'Cookie 参数', hint: '通过 Cookie 请求头发送。', order: 3 },
+}
+
+function LocationBadge({ location }: { location: string }) {
+  return (
+    <Badge
+      variant="outline"
+      className="rounded-md bg-muted font-mono text-xs tracking-wide text-secondary-text"
+    >
+      {location.toUpperCase()}
+    </Badge>
+  )
+}
+
 export function Parameters({
   parameters,
-  title,
+  path,
 }: {
   parameters: Parameter[] | null
-  title?: string
+  path?: string
 }) {
   const { t } = useI18n()
   if (!parameters?.length) return null
@@ -268,21 +295,31 @@ export function Parameters({
   }
   return (
     <div className="space-y-5">
-      {Array.from(groups, ([location, schemas]) => (
-        <Panel
-          key={location}
-          title={
-            <span className="inline-flex items-center gap-2">
-              {title ?? t('请求参数')}
-              <Badge variant="secondary" className="font-mono">
-                {location}
-              </Badge>
-            </span>
-          }
-        >
-          <SchemaTable schemas={schemas} parameterTable />
-        </Panel>
-      ))}
+      {Array.from(groups)
+        .sort(
+          ([a], [b]) => (parameterLocations[a]?.order ?? 4) - (parameterLocations[b]?.order ?? 4),
+        )
+        .map(([location, schemas]) => (
+          <Panel
+            key={location}
+            title={
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <LocationBadge location={location} />
+                {t(parameterLocations[location]?.title ?? '请求参数')}
+              </span>
+            }
+            subtitle={
+              parameterLocations[location] && (
+                <>
+                  {t(parameterLocations[location].hint)}
+                  {location === 'path' && path && <code className="ml-2 break-all">{path}</code>}
+                </>
+              )
+            }
+          >
+            <SchemaTable schemas={schemas} parameterTable />
+          </Panel>
+        ))}
     </div>
   )
 }
@@ -330,12 +367,14 @@ function ResponseStatus({ status }: { status: string }) {
 }
 export function MediaDoc({
   title,
+  subtitle,
   statusCode,
   description,
   content,
   required = false,
 }: {
-  title: string
+  title: ReactNode
+  subtitle?: ReactNode
   statusCode?: string
   description: string
   content: Media[] | null
@@ -345,6 +384,7 @@ export function MediaDoc({
   const singleMedia = content?.length === 1 ? content[0] : null
   return (
     <Panel
+      subtitle={subtitle}
       title={
         <span className="inline-flex flex-wrap items-center gap-2">
           {title}
@@ -371,7 +411,13 @@ export function BodyDoc({ body }: { body: RequestBody | null }) {
   const { t } = useI18n()
   return body ? (
     <MediaDoc
-      title={t('请求体')}
+      title={
+        <>
+          <LocationBadge location="body" />
+          {t('请求体')}
+        </>
+      }
+      subtitle={t('在 HTTP 请求正文中发送，格式由 Content-Type 指定。')}
       description={body.Description}
       content={body.Content}
       required={body.Required}
@@ -393,7 +439,7 @@ export function EndpointDoc({ endpoint }: { endpoint: Endpoint }) {
         </div>
       ) : null}
       <Markdown>{endpoint.Description}</Markdown>
-      <Parameters parameters={endpoint.Parameters} />
+      <Parameters parameters={endpoint.Parameters} path={endpoint.Path} />
       <BodyDoc body={endpoint.RequestBody} />
       {endpoint.Responses?.map((r) => (
         <MediaDoc

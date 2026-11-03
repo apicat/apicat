@@ -562,7 +562,7 @@ function Components() {
             <SchemaTree schema={component.Schema} />
           </Panel>
         )}
-        <Parameters parameters={component.Parameters} title={t('参数')} />
+        <Parameters parameters={component.Parameters} />
         <BodyDoc body={component.RequestBody} />
         {component.Response && (
           <MediaDoc

@@ -79,6 +79,14 @@ export const en = {
   缺少参数描述: 'Missing parameter description',
   示例: 'Example',
   请求参数: 'Parameters',
+  'Cookie 参数': 'Cookie parameters',
+  '替换 URL 路径中的占位符。': 'Replace placeholders in the URL path.',
+  '拼接在 URL 的 ? 后，多个参数用 & 分隔。':
+    'Append after ? in the URL; separate parameters with &.',
+  '随 HTTP 请求头发送。': 'Send as HTTP request headers.',
+  '通过 Cookie 请求头发送。': 'Send in the Cookie request header.',
+  '在 HTTP 请求正文中发送，格式由 Content-Type 指定。':
+    'Send in the HTTP request body, using the format specified by Content-Type.',
   启用: 'Enabled',
   名称: 'Name',
   值: 'Value',
@@ -126,7 +134,7 @@ export const en = {
   '/users 或 https://api.example.com/users': '/users or https://api.example.com/users',
   发送请求: 'Send',
   '文档服务器：': 'Servers:',
-  查询参数: 'Query',
+  查询参数: 'Query parameters',
   路径参数: 'Path parameters',
   请求头: 'Headers',
   认证: 'Auth',
