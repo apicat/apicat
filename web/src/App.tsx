@@ -1,7 +1,7 @@
 import { lintSummary } from '@/lib/lint-messages'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { useI18n, asError } from '@/lib/i18n'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import {
   BrowserRouter,
   Link,
@@ -626,6 +626,9 @@ function Shell({ pollError }: { pollError: string }) {
   const [mobile, setMobile] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [switching, setSwitching] = useState(false)
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [location.pathname, location.search])
   const title =
     (
       {
