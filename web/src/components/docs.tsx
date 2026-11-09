@@ -175,8 +175,8 @@ function SchemaTable({
     return (
       <Fragment key={key}>
         <tr className="border-b last:border-0">
-          <td className="py-3 pr-3 align-top">
-            <div className="flex items-start gap-1.5" style={{ paddingLeft: depth * 16 }}>
+          <td className="py-3 pr-3 align-top whitespace-nowrap">
+            <div className="flex min-w-max items-start gap-1.5" style={{ paddingLeft: depth * 16 }}>
               {children.length > 0 ? (
                 <button
                   aria-label={t('展开或折叠 {name}', { name })}
@@ -198,14 +198,14 @@ function SchemaTable({
               {s.Name && name === s.Name ? (
                 <CopyableCode value={name} className="text-xs font-medium leading-5" />
               ) : (
-                <code className="break-all text-xs font-medium leading-5">{name || 'root'}</code>
+                <code className="text-xs font-medium leading-5">{name || 'root'}</code>
               )}
             </div>
           </td>
           <td className="p-3 align-top">
             <TypeLabel schema={s} />
           </td>
-          <td className="p-3 align-top text-xs leading-5">
+          <td className="p-3 align-top text-xs leading-5 whitespace-nowrap">
             {s.Required ? <span className="text-secondary-text">{t('必填')}</span> : '—'}
           </td>
           <td className="min-w-52 p-3 align-top text-xs leading-5 [&>.markdown]:leading-5">
@@ -242,7 +242,7 @@ function SchemaTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[650px] text-left">
-        <thead className="border-b text-[11px] text-muted-foreground">
+        <thead className="border-b text-[11px] whitespace-nowrap text-muted-foreground">
           <tr>
             <th className="pb-3 font-medium">{t('字段')}</th>
             <th className="px-3 pb-3 font-medium">{t('类型')}</th>
