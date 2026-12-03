@@ -5,11 +5,45 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/apicat/apicat/v3/internal/model"
 	"github.com/apicat/apicat/v3/internal/snapshot"
+	"github.com/labstack/echo/v5"
 )
+
+// A source response always pairs one immutable object with its recorded revision.
+func (s *service) source(c *echo.Context) error {
+	who, p, err := s.access(c)
+	if err != nil {
+		return err
+	}
+	if p.Revision == 0 {
+		return fail(404, "项目尚未发布文档", nil)
+	}
+	ctx := c.Request().Context()
+	revision, key := p.Revision, p.key
+	if raw := c.QueryParam("revision"); raw != "" {
+		revision, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || revision < 1 {
+			return errInvalid
+		}
+		key, err = s.store.memberRevision(ctx, who.ID, p.ID, revision)
+		if err != nil {
+			return err
+		}
+	}
+	data, err := s.objects.get(ctx, key)
+	if err != nil {
+		return err
+	}
+	var stored struct{ Source json.RawMessage }
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return err
+	}
+	return c.JSON(200, map[string]any{"revision": revision, "source": stored.Source})
+}
 
 type publication struct {
 	Source   snapshot.Bundle `json:"source"`

@@ -1,0 +1,166 @@
+package cloud
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// Runs the shipped CLI from two separate homes against PostgreSQL and S3.
+func testPullCollaboration(t *testing.T, handler http.Handler, store *Store, owner, member account) {
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	ctx := t.Context()
+	p, err := store.create(ctx, owner.ID, "Pull collaboration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite, err := store.invite(ctx, p.ID, member.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.accept(ctx, member, invite); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "apicat-cli")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	build := exec.CommandContext(ctx, "go", "build", "-o", bin, "github.com/apicat/apicat/v3/cmd/apicat-cli")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build CLI: %v %s", err, out)
+	}
+	type checkout struct{ dir, home string }
+	a, b := checkout{t.TempDir(), t.TempDir()}, checkout{t.TempDir(), t.TempDir()}
+	run := func(w checkout, wantError string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir = w.dir
+		cmd.Env = append(cmd.Environ(), "HOME="+w.home, "USERPROFILE="+w.home)
+		cmd.Stdin = strings.NewReader("integration-test-only\n")
+		out, err := cmd.CombinedOutput()
+		if (wantError == "") != (err == nil) || !strings.Contains(string(out), wantError) {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	for w, email := range map[checkout]string{a: owner.Email, b: member.Email} {
+		run(w, "", "login", server.URL, email, "--password-stdin")
+		run(w, "", "bind", server.URL+"/projects/"+p.ID)
+	}
+	const specDir = "API docs"
+	write := func(w checkout, name, data string) {
+		t.Helper()
+		path := filepath.Join(w.dir, specDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(w checkout, name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(w.dir, specDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	doc := `openapi: 3.1.0
+info:
+  title: Orders
+  description: original
+  version: '1'
+paths: {}
+components:
+  schemas:
+    Item: {$ref: './models/item.yaml'}
+`
+	write(a, "models/item.yaml", "type: string\n")
+	for _, v := range []string{"1", "2", "3", "4"} {
+		write(a, "openapi.yaml", strings.Replace(doc, "'1'", "'"+v+"'", 1))
+		run(a, "", "publish", specDir)
+	}
+	run(b, "", "pull")
+	defaultEntries, err := filepath.Glob(filepath.Join(b.home, ".apicat", "projects", "*", "openapi.yaml"))
+	if err != nil || len(defaultEntries) != 1 {
+		t.Fatalf("default pull directory: %v %v", defaultEntries, err)
+	}
+	defaultDoc, err := os.ReadFile(defaultEntries[0])
+	if err != nil || string(defaultDoc) != read(a, "openapi.yaml") {
+		t.Fatalf("default checkout: %s %v", defaultDoc, err)
+	}
+	run(b, "", "pull", specDir)
+	original := read(b, "openapi.yaml")
+	if original != read(a, "openapi.yaml") || read(b, "models/item.yaml") != "type: string\n" {
+		t.Fatal("fresh pull did not reproduce original files")
+	}
+	run(b, "403", "publish", specDir)
+	if err := store.setPublish(ctx, p.ID, member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	write(b, "notes.yaml", "keep this file")
+	write(b, "openapi.yaml", strings.Replace(original, "original", "local draft", 1))
+	write(a, "openapi.yaml", strings.Replace(original, "original", "cloud draft", 1))
+	write(a, "models/item.yaml", "type: integer\n")
+	run(a, "", "publish", specDir)
+	run(b, "cloud revision 5", "publish", specDir)
+	run(b, "openapi.yaml", "pull", specDir)
+	run(b, "--continue", "publish", specDir)
+	if !strings.Contains(read(b, "openapi.yaml"), "local draft") || read(b, "models/item.yaml") != "type: integer\n" {
+		t.Fatal("conflict lost work or skipped a clean update")
+	}
+	artifacts, err := filepath.Glob(filepath.Join(b.home, ".apicat", "cloud", "revisions", "*.merge-5"))
+	if err != nil || len(artifacts) != 1 {
+		t.Fatalf("comparison copies: %v %v", artifacts, err)
+	}
+	for side, want := range map[string]string{"base": "original", "remote": "cloud draft"} {
+		data, err := os.ReadFile(filepath.Join(artifacts[0], side, "openapi.yaml"))
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Fatalf("comparison %s: %s %v", side, data, err)
+		}
+	}
+	run(b, "awaits resolution", "pull", specDir)
+	write(b, "openapi.yaml", "invalid: [")
+	run(b, "validating merged document", "pull", "--continue", specDir)
+	resolved := strings.Replace(original, "original", "local and cloud", 1)
+	write(b, "openapi.yaml", resolved)
+	run(b, "", "pull", "--continue", specDir)
+	if out := run(b, "", "publish", specDir); !strings.Contains(out, "revision 6") {
+		t.Fatal(out)
+	}
+	run(a, "", "pull", specDir)
+	if read(a, "openapi.yaml") != resolved {
+		t.Fatal("published resolution missing")
+	}
+	// Cloud moves again between pull and confirmation. Confirmation only
+	// acknowledges the inspected revision; the next publish still checks HEAD.
+	write(b, "openapi.yaml", strings.Replace(resolved, "local and cloud", "Bob", 1))
+	alice := strings.Replace(resolved, "local and cloud", "Alice", 1)
+	write(a, "openapi.yaml", alice)
+	run(a, "", "publish", specDir)
+	run(b, "conflicts", "pull", specDir)
+	write(a, "openapi.yaml", strings.Replace(alice, "Orders", "Cloud title", 1))
+	run(a, "", "publish", specDir)
+	write(b, "openapi.yaml", strings.Replace(resolved, "local and cloud", "Alice + Bob", 1))
+	run(b, "", "pull", "--continue", specDir)
+	run(b, "cloud revision 8", "publish", specDir)
+	run(b, "", "pull", specDir)
+	got := read(b, "openapi.yaml")
+	if !strings.Contains(got, "Cloud title") || !strings.Contains(got, "Alice + Bob") || read(b, "notes.yaml") != "keep this file" {
+		t.Fatalf("merge: %s", got)
+	}
+	if out := run(b, "", "publish", specDir); !strings.Contains(out, "revision 9") {
+		t.Fatal(out)
+	}
+	if err := store.removeMember(ctx, p.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	run(b, "404", "pull", specDir)
+}

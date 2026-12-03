@@ -111,6 +111,7 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.POST("/api/cloud/projects", s.projects)
 	e.GET("/api/cloud/projects/:id", s.project)
 	e.GET("/api/cloud/projects/:id/document", s.document)
+	e.GET("/api/cloud/projects/:id/source", s.source)
 	e.POST("/api/cloud/projects/:id/publish", s.publish)
 	e.GET("/api/cloud/projects/:id/members", s.members)
 	e.PATCH("/api/cloud/projects/:id/members/:user", s.changeMember)
@@ -262,6 +263,13 @@ func (s *service) publish(c *echo.Context) error {
 		return err
 	}
 	result, retry, err := s.publishSnapshot(c.Request().Context(), who, p, input)
+	if errors.Is(err, errConflict) {
+		current, lookupErr := s.store.project(c.Request().Context(), who.ID, p.ID)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		return fail(409, "云端版本已更新，请核对后重新发布", map[string]any{"currentRevision": current.Revision})
+	}
 	if err != nil {
 		return err
 	}

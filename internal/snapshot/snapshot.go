@@ -45,34 +45,47 @@ func Collect(ctx context.Context, dir string) (Bundle, error) {
 			return Bundle{}, err
 		}
 		return collect(ctx, entry, func(name string, left int) (string, error) {
-			// Neither a directory symlink nor a file symlink may redirect a publication
-			// into workspace settings or another source tree.
-			for p := name; p != "."; p = path.Dir(p) {
-				info, err := root.Lstat(p)
-				if err != nil {
-					return "", err
-				}
-				if info.Mode()&fs.ModeSymlink != 0 {
-					return "", fmt.Errorf("symbolic link: %s", p)
-				}
-			}
-			f, err := root.Open(name)
-			if err != nil {
-				return "", err
-			}
-			defer f.Close()
-			info, err := f.Stat()
-			if err != nil {
-				return "", err
-			}
-			if !info.Mode().IsRegular() || info.Size() > int64(left) {
-				return "", fmt.Errorf("file is not regular or exceeds snapshot limit")
-			}
-			b, err := io.ReadAll(io.LimitReader(f, int64(left)+1))
-			return string(b), err
+			return ReadSource(root, name, left)
 		})
 	}
 	return Bundle{}, fmt.Errorf("no OpenAPI entry file in %s", dir)
+}
+
+// ReadSource reads one regular document file without following symlinks.
+func ReadSource(root *os.Root, name string, limit int) (string, error) {
+	if !validName(name) {
+		return "", fmt.Errorf("invalid document path %q", name)
+	}
+	// Check the parents even when the final file is absent.
+	for p := path.Dir(name); p != "."; p = path.Dir(p) {
+		info, err := root.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("expected document directory: %s", p)
+		}
+	}
+	info, err := root.Lstat(name)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > int64(limit) {
+		return "", fmt.Errorf("%s is not regular or exceeds the source limit", name)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if len(data) > limit {
+		return "", fmt.Errorf("%s exceeds the source limit", name)
+	}
+	return string(data), err
 }
 
 func validName(name string) bool {
@@ -168,10 +181,10 @@ func references(n *yaml.Node, visit func(string) error) error {
 	return nil
 }
 
-// Render validates the same reference closure on the server as on the client.
-func (b Bundle) Render(ctx context.Context) (*model.APIDoc, error) {
+// Validate checks that only reachable, bounded document files are in the bundle.
+func (b Bundle) Validate(ctx context.Context) error {
 	if b.Entry != "openapi.yaml" && b.Entry != "openapi.yml" && b.Entry != "openapi.json" {
-		return nil, errors.New("invalid OpenAPI entry")
+		return errors.New("invalid OpenAPI entry")
 	}
 	checked, err := collect(ctx, b.Entry, func(name string, _ int) (string, error) {
 		data, ok := b.Files[name]
@@ -181,17 +194,24 @@ func (b Bundle) Render(ctx context.Context) (*model.APIDoc, error) {
 		return data, nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(checked.Files) != len(b.Files) {
-		return nil, errors.New("snapshot includes unreferenced files")
+		return errors.New("snapshot includes unreferenced files")
+	}
+	return nil
+}
+
+func (b Bundle) Render(ctx context.Context) (*model.APIDoc, error) {
+	if err := b.Validate(ctx); err != nil {
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "apicat-snapshot-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	for name, data := range checked.Files {
+	for name, data := range b.Files {
 		filename := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
 			return nil, err

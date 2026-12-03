@@ -26,7 +26,7 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "login", "bind", "publish", "deps", "read", "docs":
+		case "login", "bind", "publish", "pull", "deps", "read", "docs":
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 			err := cloudcli.Run(ctx, os.Args[1:])
 			stop()
@@ -41,6 +41,7 @@ func main() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: apicat-cli [flags] [spec-directory]\n       apicat-cli check [-json] [spec-directory]")
 		fmt.Fprintln(flag.CommandLine.Output(), "Cloud: apicat-cli login <server-url> <email> [--password-stdin] | bind <project-url> | publish [spec-directory]")
 		fmt.Fprintln(flag.CommandLine.Output(), "Docs: apicat-cli deps add <alias> <project-url> | docs | read <alias-or-url> [route-id]")
+		fmt.Fprintln(flag.CommandLine.Output(), "Sync: apicat-cli pull [--continue] [spec-directory]")
 		flag.PrintDefaults()
 	}
 	port := flag.Int("port", 20317, "port to listen on")

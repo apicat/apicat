@@ -4,7 +4,6 @@ package cloudcli
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -29,6 +28,17 @@ type client struct {
 	server  string
 	session session
 }
+
+type cloudError struct {
+	code    int
+	status  string
+	Message string `json:"error"`
+	Values  struct {
+		CurrentRevision int64 `json:"currentRevision"`
+	} `json:"values"`
+}
+
+func (e *cloudError) Error() string { return fmt.Sprintf("cloud returned %s: %s", e.status, e.Message) }
 
 var httpClient = &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 var idPattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -77,9 +87,9 @@ func (c client) callLimit(ctx context.Context, method, path string, input, outpu
 	defer res.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(res.Body, limit))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		var status struct{ Error string }
-		_ = decoder.Decode(&status)
-		return fmt.Errorf("cloud returned %s: %s", res.Status, status.Error)
+		failure := &cloudError{code: res.StatusCode, status: res.Status}
+		_ = decoder.Decode(failure)
+		return failure
 	}
 	return decoder.Decode(output)
 }
@@ -125,6 +135,8 @@ func Run(ctx context.Context, args []string) error {
 		return read(ctx, args)
 	case "publish":
 		return publish(ctx, args)
+	case "pull":
+		return pull(ctx, args)
 	default:
 		return fmt.Errorf("unknown cloud command %q", args[0])
 	}
@@ -205,39 +217,18 @@ func bind(ctx context.Context, args []string) error {
 	return nil
 }
 func publish(ctx context.Context, args []string) error {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-
 	if len(args) > 2 {
 		return errors.New("usage: apicat-cli publish [spec-directory]")
 	}
-	target, err := project.ReadBinding(cwd)
+	work, release, err := openCopy(args[1:])
 	if err != nil {
 		return err
 	}
-	if target == nil {
-		return errors.New("bind this project before publishing")
+	defer release()
+	if work.state.Pending != nil {
+		return fmt.Errorf("pull of revision %d is pending; %s", work.state.Pending.Revision, work.pendingInstructions())
 	}
-	if !idPattern.MatchString(target.ID) {
-		return errors.New("invalid bound project ID")
-	}
-	c, err := active(target.Server)
-	if err != nil {
-		return err
-	}
-	dir, err := project.DirFor(cwd)
-	if err != nil {
-		return err
-	}
-	if len(args) == 2 {
-		dir, err = filepath.Abs(args[1])
-		if err != nil {
-			return err
-		}
-	}
-	bundle, err := snapshot.Collect(ctx, dir)
+	bundle, err := snapshot.Collect(ctx, work.dir)
 	if err != nil {
 		return err
 	}
@@ -248,51 +239,35 @@ func publish(ctx context.Context, args []string) error {
 	if doc.LintTotal > 0 {
 		fmt.Fprintf(os.Stderr, "Documentation hints: %d\n", doc.LintTotal)
 	}
-	revFile, err := privatePath("revisions", strings.Join([]string{cwd, dir, target.Server, target.ID, c.session.Email}, "\x00"))
-	if err != nil {
+	if err := work.save(); err != nil {
 		return err
-	}
-	release, err := project.LockFile(revFile + ".lock")
-	if err != nil {
-		return err
-	}
-	defer release()
-	var state struct {
-		Revision int64  `json:"revision"`
-		CopyID   string `json:"copyId"`
-	}
-	saved, err := os.ReadFile(revFile)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		state.CopyID = rand.Text()
-		if err := project.WriteJSON(revFile, state); err != nil {
-			return err
-		}
-	case err != nil:
-		return err
-	default:
-		if err := json.Unmarshal(saved, &state); err != nil {
-			return err
-		}
-		if len(state.CopyID) != 26 || state.Revision < 0 {
-			return fmt.Errorf("invalid revision state in %s", revFile)
-		}
 	}
 	var response struct {
 		Revision    int64
 		PublishedAt time.Time
 	}
-	err = c.call(ctx, "POST", "/projects/"+target.ID+"/publish", map[string]any{"base": state.Revision, "source": bundle, "copyId": state.CopyID}, &response)
+	err = work.client.call(ctx, "POST", work.path+"/publish", map[string]any{"base": work.state.Revision, "source": bundle, "copyId": work.state.CopyID}, &response)
+	var failure *cloudError
+	if errors.As(err, &failure) && failure.code == http.StatusConflict {
+		return fmt.Errorf("%w (local base %d%s); run %s before publishing", err, work.state.Revision, failure.remoteRevision(), work.command("pull"))
+	}
 	if err != nil {
 		return err
 	}
-	if response.Revision != state.Revision+1 {
+	if response.Revision != work.state.Revision+1 {
 		return errors.New("unexpected publication revision")
 	}
-	state.Revision = response.Revision
-	if err = project.WriteJSON(revFile, state); err != nil {
+	work.state.Revision = response.Revision
+	if err = work.save(); err != nil {
 		return fmt.Errorf("published revision %d, saving local revision: %w", response.Revision, err)
 	}
-	fmt.Printf("Published revision %d at %s\n%s/projects/%s\n", response.Revision, response.PublishedAt.Local().Format(time.RFC3339), target.Server, target.ID)
+	fmt.Printf("Published revision %d at %s\n%s%s\n", response.Revision, response.PublishedAt.Local().Format(time.RFC3339), work.client.server, work.path)
 	return nil
+}
+
+func (e *cloudError) remoteRevision() string {
+	if e.Values.CurrentRevision > 0 {
+		return fmt.Sprintf(", cloud revision %d", e.Values.CurrentRevision)
+	}
+	return ""
 }

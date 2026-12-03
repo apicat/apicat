@@ -148,6 +148,22 @@ apicat-cli publish
 
 `publish [spec-directory]` collects the entry file and its relative YAML/JSON references, up to 512 files and 8 MiB of source in total. The client and server validate the snapshot. Refresh the project page after publication. Bindings live in the project's `.apicat/setting.json`. Login and revision state live under the user's `.apicat/cloud/` directory. Use `login <server-url> <email> --password-stdin` to read a password from standard input. Remote instances use HTTPS.
 
+### Pulling and merging documents
+
+Run `apicat-cli pull` from a bound project to retrieve the latest entry file and its references. Read-only members can also pull. If you publish from an explicit directory such as `apicat-cli publish ./spec`, pass the same directory to pull and confirmation. Use `apicat-cli read` to access dependency projects online.
+
+A first pull into an empty directory creates the source files. If existing local files differ at the same paths, the CLI keeps them and reports conflicts. Subsequent pulls compare the last synchronized revision, local edits and incoming changes. Non-overlapping line edits merge automatically. Overlapping edits, delete/modify conflicts and files too large for automatic comparison are left for you or your agent to resolve.
+
+```bash
+apicat-cli pull
+# If conflicts are reported, compare base/ and remote/ at the printed path.
+# Edit the files in your local spec directory, then confirm the resolution.
+apicat-cli pull --continue
+apicat-cli publish
+```
+
+Run `pull --continue` only when prompted. It validates the merged document and records the revision you reviewed. For example, after pulling revision 5 onto revision 4, the next publish requires the server to still be at revision 5. If someone has published revision 6, pull again. The server checks both the revision and publishing permission on every publish.
+
 ### Members and dependency documentation
 
 From the project page, the owner can open **Manage members**, enter an email, and share the invitation link. Invitees sign in or register with that email and accept to gain read access. An active invitation allows registration even when public registration is closed. Links expire after seven days. Generating a replacement link or revoking a pending invitation invalidates the old link. Owners can grant or revoke publishing rights and remove members. Subsequent browser and CLI requests check the current membership.
@@ -165,7 +181,7 @@ Dependency aliases live in the project's `.apicat/setting.json` under `dependenc
 
 ## Roadmap
 
-- **Collaboration** — team workspaces, public projects, conflict resolution and revision rollback
+- **Collaboration** — team workspaces, public projects, revision history and rollback
 - **Agent-native access** — raw spec endpoints, API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite

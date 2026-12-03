@@ -10,6 +10,7 @@ require (
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/labstack/echo/v5 v5.4.2
 	github.com/pb33f/libopenapi v0.37.0
+	github.com/pmezard/go-difflib v1.0.0
 	go.yaml.in/yaml/v4 v4.0.0-rc.4
 	golang.org/x/crypto v0.46.0
 	golang.org/x/term v0.38.0

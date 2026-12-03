@@ -193,6 +193,17 @@ func (s *Store) project(ctx context.Context, user, id string) (projectInfo, erro
 	}
 	return p, err
 }
+func (s *Store) memberRevision(ctx context.Context, user, project string, revision int64) (string, error) {
+	var key string
+	err := s.pool.QueryRow(ctx, `SELECT r.object_key FROM cloud_revisions r
+ JOIN cloud_members m ON m.project_id=r.project_id
+ WHERE m.user_id=$1 AND r.project_id=$2 AND r.revision=$3`, user, project, revision).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errDenied
+	}
+	return key, err
+}
+
 func (s *Store) commit(ctx context.Context, user, id, key string, base int64) (publicationResult, error) {
 	var result publicationResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

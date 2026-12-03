@@ -104,6 +104,7 @@ func TestPrivatePublication(t *testing.T) {
 	request("PATCH", projectPath+"/members/"+reader.ID, viewer, map[string]bool{"canPublish": true}, 403)
 	request("DELETE", projectPath+"/members/"+owner.ID, author, nil, 400)
 	request("GET", projectPath+"/document", viewer, nil, 404)
+	request("GET", projectPath+"/source", viewer, nil, 404)
 	source := snapshot.Bundle{Entry: "openapi.yaml", Files: map[string]string{"openapi.yaml": "openapi: 3.1.0\ninfo: {title: Orders, version: '1'}\npaths: {/orders: {post: {operationId: createOrder, responses: {'201': {description: Created}}}}}"}}
 	publish := map[string]any{"source": source, "base": 0, "copyId": strings.Repeat("a", 26)}
 	request("POST", projectPath+"/publish", viewer, publish, 403)
@@ -155,6 +156,10 @@ func TestPrivatePublication(t *testing.T) {
 	request("GET", projectPath+"/document", viewer, nil, 404)
 	request("GET", projectPath+"/operations/createOrder", viewer, nil, 404)
 	request("GET", projectPath+"/operations", viewer, nil, 404)
+	request("GET", projectPath+"/source", viewer, nil, 404)
+	request("GET", projectPath+"/source?revision=1", viewer, nil, 404)
+	request("GET", projectPath+"/source", "", nil, 401)
+	request("GET", projectPath+"/source?revision=2", author, nil, 404)
 	// With open registration disabled, only the matching invite can create an account.
 	invitedEmail := fmt.Sprintf("invited-%d@example.test", time.Now().UnixNano())
 	code := invite(invitedEmail)
@@ -215,4 +220,5 @@ func TestPrivatePublication(t *testing.T) {
 		body, _ := io.ReadAll(w.Result().Body)
 		t.Fatalf("cross-site write: %d %s", w.Code, body)
 	}
+	t.Run("CLI pull collaboration", func(t *testing.T) { testPullCollaboration(t, handler, store, owner, reader) })
 }
