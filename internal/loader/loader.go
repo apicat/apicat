@@ -2,6 +2,7 @@ package loader
 
 import (
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,7 +13,15 @@ import (
 )
 
 func Load(dir string) (*libopenapi.DocumentModel[v3high.Document], error) {
-	specPath := findSpecFile(dir)
+	return load(dir, findSpecFile(dir), nil)
+}
+
+// LoadSnapshot limits reference resolution to files in a validated publication.
+func LoadSnapshot(dir, entry string) (*libopenapi.DocumentModel[v3high.Document], error) {
+	return load(dir, filepath.Join(dir, entry), os.DirFS(dir))
+}
+
+func load(dir, specPath string, files fs.FS) (*libopenapi.DocumentModel[v3high.Document], error) {
 	if specPath == "" {
 		return nil, fmt.Errorf("no OpenAPI spec file found in %s (looking for openapi.yaml, openapi.yml, or openapi.json)", dir)
 	}
@@ -29,6 +38,7 @@ func Load(dir string) (*libopenapi.DocumentModel[v3high.Document], error) {
 
 	config := datamodel.NewDocumentConfiguration()
 	config.BasePath = absDir
+	config.LocalFS = files
 	config.AllowFileReferences = true
 	// Keep parser diagnostics separate from machine-readable CLI output.
 	config.Logger = slog.New(slog.NewTextHandler(os.Stderr, nil))

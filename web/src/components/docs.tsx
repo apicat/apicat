@@ -1,7 +1,7 @@
 import { lintDetail } from '@/lib/lint-messages'
 import { useI18n, type MessageKey } from '@/lib/i18n'
-import { Fragment, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { createContext, useContext, Fragment, useState, type ReactNode } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ChevronDown, ChevronRight, Copy, Check, FileCode2 } from 'lucide-react'
@@ -117,7 +117,10 @@ export function Empty({
     </div>
   )
 }
+export const AvailableSchemas = createContext<ReadonlySet<string> | null>(null)
 function TypeLabel({ schema }: { schema: Partial<Schema> }) {
+  const { projectId } = useParams()
+  const available = useContext(AvailableSchemas)
   const { t } = useI18n()
   return (
     <div className="flex flex-col items-start gap-1">
@@ -127,10 +130,10 @@ function TypeLabel({ schema }: { schema: Partial<Schema> }) {
       </code>
       {schema.Nullable && <div className="text-[10px] text-muted-foreground">nullable</div>}
       {schema.Deprecated && <Badge variant="outline">{t('已弃用')}</Badge>}
-      {schema.IsRef && (
+      {schema.IsRef && (!available || available.has(schema.RefName || '')) && (
         <Link
           className="block max-w-44 truncate text-xs text-info underline"
-          to={`/components?type=schemas&name=${encodeURIComponent(schema.RefName || '')}`}
+          to={`${projectId ? '/projects/' + projectId : ''}/components?type=schemas&name=${encodeURIComponent(schema.RefName || '')}`}
         >
           {schema.RefName}
         </Link>

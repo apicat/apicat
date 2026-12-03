@@ -1,9 +1,11 @@
 import { useI18n } from '@/lib/i18n'
 import { LanguageSwitcher } from '@/components/language-switcher'
-import { StrictMode, Component, type ErrorInfo, type ReactNode } from 'react'
+import { StrictMode, Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import './index.css'
+
+const CloudApp = lazy(() => import('./cloud/CloudApp'))
 
 function RenderError() {
   const { t } = useI18n()
@@ -36,7 +38,13 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: boolean 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      {document.documentElement.hasAttribute('data-apicat-cloud') ? (
+        <Suspense>
+          <CloudApp />
+        </Suspense>
+      ) : (
+        <App />
+      )}
     </ErrorBoundary>
   </StrictMode>,
 )

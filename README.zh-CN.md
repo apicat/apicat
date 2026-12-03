@@ -126,9 +126,31 @@ cp -r skills/apicat-spec .claude/skills/
 
 如果你明确指定文档存放在当前项目内的某个目录，skill 会配套创建或更新 `.apicat/setting.json`，让它指向该目录，除非你明确要求不保存这项配置。未指定目录时优先遵循已有配置；使用 apicat 默认目录时，无需为了补全配置而创建 setting 文件。
 
+## 私有文档 Cloud
+
+`apicat-server` 在浏览器提供只读文档。第一版支持个人工作区、网页注册与登录、创建私有项目、CLI 绑定和发布。运行需要 PostgreSQL 数据库和已创建的私有 S3 兼容 bucket。
+
+| 服务端环境变量 | 用途 |
+|---|---|
+| `APICAT_DATABASE_URL` | PostgreSQL 连接串，账号需要在应用数据库里建表的权限 |
+| `APICAT_S3_BUCKET`、`APICAT_S3_ACCESS_KEY`、`APICAT_S3_SECRET_KEY` | 文档 bucket 及读写凭据 |
+| `APICAT_S3_ENDPOINT`、`APICAT_S3_REGION` | 自建 S3 服务地址和区域。区域默认 `us-east-1` |
+| `APICAT_OPEN_REGISTRATION` | 设为 `true` 允许注册，默认关闭。首次部署时开启以创建账号 |
+| `APICAT_LISTEN`、`APICAT_COOKIE_SECURE` | 默认监听 `127.0.0.1:20318` 并使用安全 Cookie。仅在本机 HTTP 开发时将 Cookie 选项设为 `false` |
+
+设置环境变量后运行 `go run ./cmd/apicat-server`。在浏览器注册、登录并创建项目，然后在本地项目根目录执行以下命令。绑定命令可从项目页面复制。
+
+```bash
+apicat-cli login http://127.0.0.1:20318 you@example.com
+apicat-cli bind http://127.0.0.1:20318/projects/<项目ID>
+apicat-cli publish
+```
+
+`publish [spec-directory]` 收集入口和相对引用的 YAML/JSON 文档，上限为 512 个文件、源文件合计 8 MiB。两端均校验，发布成功后在项目页刷新查看。绑定保存在项目级 `.apicat/setting.json`，登录和修订信息保存在用户目录的 `.apicat/cloud/`。密码可用 `login <服务地址> <邮箱> --password-stdin` 从标准输入读取。远端实例使用 HTTPS。
+
 ## 路线图
 
-- **云端** — `apicat-cli publish` 发布到可自部署的服务端：文档共享、团队协作、spec 版本管理（`latest` + 固定 tag）
+- **团队协作** — 成员邀请、公开项目、依赖文档读取、冲突合并与历史回滚
 - **Agent 原生访问** — 原始 spec 端点、API 发现与搜索、MCP Server（原生对接 Claude Code / Cursor 等）
 
 ## 关于 v3 重写

@@ -12,7 +12,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     })
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error
-    throw new MessageError('无法连接本地服务，请检查服务是否正在运行。')
+    throw new MessageError(
+      path.startsWith('/cloud/')
+        ? '无法连接云端服务'
+        : '无法连接本地服务，请检查服务是否正在运行。',
+    )
   }
   let data
   try {

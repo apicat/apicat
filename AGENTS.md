@@ -42,7 +42,7 @@ Use `gofmt`, tabs in Go, lowercase package names, exported `PascalCase`, and une
 - Workspace data lives in `<spec-dir>/.apicat/workspace.json`, independently from path settings. Preserve atomic writes, revision checks, same-origin/session protection, cancellation, and response limits.
 - New lint rules must update `ruleOrder` and the spec skill's Quality rules. Field-level missing-description markers are handled directly by React components.
 - Encoding changes require synchronized updates to `internal/project`, the spec skill, and READMEs.
-- Before cloud-server work, consult the server design decisions in local `docs/PRODUCT_DESIGN.md`, when available.
+- Consult the local design documents when available: `docs/CLI_DESIGN.md` for the CLI and `docs/CLOUD_DESIGN.md` before cloud-server work.
 
 ## Testing Guidelines
 

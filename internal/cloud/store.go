@@ -1,0 +1,197 @@
+package cloud
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"net/mail"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
+)
+
+//go:embed schema.sql
+var schema string
+
+var (
+	errInvalid  = errors.New("invalid input")
+	errLogin    = errors.New("authentication required")
+	errDenied   = errors.New("project not accessible")
+	errConflict = errors.New("revision conflict")
+	errExists   = errors.New("already exists")
+)
+
+type Store struct{ pool *pgxpool.Pool }
+
+func Open(ctx context.Context, dsn string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = pool.Exec(ctx, schema); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool}, nil
+}
+func (s *Store) Close() { s.pool.Close() }
+
+type account struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+}
+type projectInfo struct {
+	ID                  string     `json:"id"`
+	Name                string     `json:"name"`
+	Revision            int64      `json:"revision"`
+	CanPublish          bool       `json:"canPublish"`
+	PublishedAt         *time.Time `json:"publishedAt,omitempty"`
+	lastPublishedByUser bool
+	key                 string
+}
+
+func uniqueError(err error) error {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return errExists
+	}
+	return err
+}
+func (s *Store) register(ctx context.Context, email, password string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || len(email) > 254 || utf8.RuneCountInString(password) < 10 || len(password) > 72 {
+		return errInvalid
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var id string
+		if err := tx.QueryRow(ctx, "INSERT INTO cloud_users(email,password_hash) VALUES($1,$2) RETURNING id", email, hash).Scan(&id); err != nil {
+			return uniqueError(err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO cloud_workspaces(owner_id,name) VALUES($1,$2)", id, email); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO cloud_instance_admin(user_id) VALUES($1) ON CONFLICT DO NOTHING", id)
+		return err
+	})
+}
+
+const sessionTTL = 7 * 24 * time.Hour
+
+func (s *Store) login(ctx context.Context, email, password string) (string, error) {
+	var id string
+	var hash []byte
+	err := s.pool.QueryRow(ctx, "SELECT id,password_hash FROM cloud_users WHERE email=$1", strings.ToLower(strings.TrimSpace(email))).Scan(&id, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errLogin
+	}
+	if err != nil {
+		return "", err
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil {
+		return "", errLogin
+	}
+	var buf [32]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(buf[:])
+	sum := sha256.Sum256([]byte(token))
+	_, err = s.pool.Exec(ctx, "INSERT INTO cloud_sessions(digest,user_id,expires_at) VALUES($1,$2,$3)", sum[:], id, time.Now().Add(sessionTTL))
+	return token, err
+}
+func (s *Store) identity(ctx context.Context, token string) (account, error) {
+	var a account
+	if len(token) != 64 {
+		return a, errLogin
+	}
+	digest := sha256.Sum256([]byte(token))
+	err := s.pool.QueryRow(ctx, "SELECT u.id,u.email FROM cloud_sessions s JOIN cloud_users u ON u.id=s.user_id WHERE s.digest=$1 AND s.expires_at>now()", digest[:]).Scan(&a.ID, &a.Email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = errLogin
+	}
+	return a, err
+}
+func (s *Store) create(ctx context.Context, user, name string) (projectInfo, error) {
+	p := projectInfo{Name: strings.TrimSpace(name), CanPublish: true}
+	if p.Name == "" || len(p.Name) > 180 {
+		return p, errInvalid
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, "INSERT INTO cloud_projects(workspace_id,name) SELECT id,$2 FROM cloud_workspaces WHERE owner_id=$1 RETURNING id", user, p.Name).Scan(&p.ID)
+		if err != nil {
+			return uniqueError(err)
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO cloud_members(project_id,user_id,can_publish) VALUES($1,$2,true)", p.ID, user)
+		return err
+	})
+	return p, err
+}
+
+const visibleProjects = `SELECT p.id,p.name,p.revision,coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1,false)
+ FROM cloud_projects p JOIN cloud_workspaces w ON p.workspace_id=w.id
+ LEFT JOIN cloud_members m ON m.project_id=p.id AND m.user_id=$1
+ LEFT JOIN cloud_revisions r ON r.project_id=p.id AND r.revision=p.revision
+ WHERE (m.user_id IS NOT NULL OR w.owner_id=$1)`
+
+func scanProject(row pgx.Row) (projectInfo, error) {
+	var p projectInfo
+	err := row.Scan(&p.ID, &p.Name, &p.Revision, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
+	return p, err
+}
+func (s *Store) list(ctx context.Context, user string) ([]projectInfo, error) {
+	rows, err := s.pool.Query(ctx, visibleProjects+" ORDER BY p.name,p.id", user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []projectInfo{}
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, p)
+	}
+	return result, rows.Err()
+}
+func (s *Store) project(ctx context.Context, user, id string) (projectInfo, error) {
+	p, err := scanProject(s.pool.QueryRow(ctx, visibleProjects+" AND p.id=$2", user, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = errDenied
+	}
+	return p, err
+}
+func (s *Store) commit(ctx context.Context, user, id, key string, base int64) (publicationResult, error) {
+	var result publicationResult
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE cloud_projects p SET revision=revision+1
+   WHERE id=$1 AND revision=$2 AND EXISTS(SELECT 1 FROM cloud_members WHERE project_id=p.id AND user_id=$3 AND can_publish)
+   RETURNING revision`, id, base, user).Scan(&result.Revision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errConflict
+		}
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "INSERT INTO cloud_revisions(project_id,revision,author_id,object_key) VALUES($1,$2,$3,$4) RETURNING published_at", id, result.Revision, user, key).Scan(&result.PublishedAt)
+	})
+	return result, err
+}
+
+type publicationResult struct {
+	Revision    int64     `json:"revision"`
+	PublishedAt time.Time `json:"publishedAt"`
+}

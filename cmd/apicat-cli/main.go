@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"sync/atomic"
 	"time"
 
+	"github.com/apicat/apicat/v3/internal/cloudcli"
 	"github.com/apicat/apicat/v3/internal/converter"
 	"github.com/apicat/apicat/v3/internal/lint"
 	"github.com/apicat/apicat/v3/internal/loader"
@@ -21,8 +24,22 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "check" {
 		os.Exit(runCheck(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "login", "bind", "publish":
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+			err := cloudcli.Run(ctx, os.Args[1:])
+			stop()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Error:", err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: apicat-cli [flags] [spec-directory]\n       apicat-cli check [-json] [spec-directory]")
+		fmt.Fprintln(flag.CommandLine.Output(), "Cloud: apicat-cli login <server-url> <email> [--password-stdin] | bind <project-url> | publish [spec-directory]")
 		flag.PrintDefaults()
 	}
 	port := flag.Int("port", 20317, "port to listen on")

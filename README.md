@@ -126,9 +126,31 @@ Then ask your agent to create or update your API spec; it picks up the conventio
 
 If you explicitly choose a spec directory inside your project, the skill also creates or updates `.apicat/setting.json` to point to it, unless you ask not to persist the choice. If you leave the directory unspecified, existing configuration takes precedence; using apicat's default directory does not require creating a settings file.
 
+## Private Cloud documentation
+
+`apicat-server` serves read-only documentation. This first release supports personal workspaces, browser registration and sign-in, private project creation, CLI binding and publication. Supply a PostgreSQL database and an existing private S3-compatible bucket.
+
+| Server environment variable | Purpose |
+|---|---|
+| `APICAT_DATABASE_URL` | PostgreSQL connection string with permission to create the application tables |
+| `APICAT_S3_BUCKET`, `APICAT_S3_ACCESS_KEY`, `APICAT_S3_SECRET_KEY` | Snapshot bucket and read/write credentials |
+| `APICAT_S3_ENDPOINT`, `APICAT_S3_REGION` | Custom S3 endpoint and region. The default region is `us-east-1` |
+| `APICAT_OPEN_REGISTRATION` | Set to `true` to allow registration, including initial account setup. Defaults to closed |
+| `APICAT_LISTEN`, `APICAT_COOKIE_SECURE` | Defaults to `127.0.0.1:20318` and secure cookies. Set the cookie option to `false` for local HTTP development only |
+
+Set the environment variables and start `go run ./cmd/apicat-server`. Register, sign in and create a project in the browser. Run these commands from the root of your local project, using the binding command shown on the project page.
+
+```bash
+apicat-cli login http://127.0.0.1:20318 you@example.com
+apicat-cli bind http://127.0.0.1:20318/projects/<project-id>
+apicat-cli publish
+```
+
+`publish [spec-directory]` collects the entry file and its relative YAML/JSON references, up to 512 files and 8 MiB of source in total. The client and server validate the snapshot. Refresh the project page after publication. Bindings live in the project's `.apicat/setting.json`. Login and revision state live under the user's `.apicat/cloud/` directory. Use `login <server-url> <email> --password-stdin` to read a password from standard input. Remote instances use HTTPS.
+
 ## Roadmap
 
-- **Cloud** — `apicat-cli publish` to a self-hostable server: shared docs, teams, versioned specs (`latest` + pinned tags)
+- **Collaboration** — invitations, public projects, remote dependency reading, conflict resolution and revision rollback
 - **Agent-native access** — raw spec endpoints, API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite

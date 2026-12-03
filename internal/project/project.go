@@ -87,7 +87,8 @@ func readSpecDir(configPath string) (specDir string, found bool, err error) {
 		return "", false, fmt.Errorf("cannot read config %s: %w", configPath, err)
 	}
 	var config *struct {
-		SpecDir string `json:"spec_dir"`
+		SpecDir string   `json:"spec_dir"`
+		Cloud   *Binding `json:"cloud"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
