@@ -57,7 +57,7 @@ func TestPrivatePublication(t *testing.T) {
 		t.Helper()
 		email := fmt.Sprintf("%s-%d@example.test", role, time.Now().UnixNano())
 		const pass = "integration-test-only"
-		if err := store.register(ctx, email, pass); err != nil {
+		if err := store.register(ctx, email, pass, ""); err != nil {
 			t.Fatal(err)
 		}
 		tok, err := store.login(ctx, email, pass)
@@ -77,12 +77,34 @@ func TestPrivatePublication(t *testing.T) {
 	if err := json.Unmarshal(request("POST", "/projects", author, map[string]string{"name": "Orders"}, 201), &p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.pool.Exec(ctx, "INSERT INTO cloud_members(project_id,user_id) VALUES($1,$2)", p.ID, reader.ID); err != nil {
-		t.Fatal(err)
-	}
 	projectPath := "/projects/" + p.ID
+	invite := func(email string) string {
+		t.Helper()
+		var link struct{ Path string }
+		if err := json.Unmarshal(request("POST", projectPath+"/invitations", author, map[string]string{"email": email}, 201), &link); err != nil {
+			t.Fatal(err)
+		}
+		token, ok := strings.CutPrefix(link.Path, "/invite#")
+		if !ok || token == "" {
+			t.Fatal("missing invitation token")
+		}
+		return token
+	}
+	first := invite(reader.Email)
+	token := invite(strings.ToUpper(reader.Email))
+	accept := func(session, code string, status int) {
+		t.Helper()
+		request("POST", "/invitations/accept", session, map[string]string{"invitation": code}, status)
+	}
+	accept(viewer, first, 403)
+	accept(outsider, token, 403)
+	accept(viewer, token, 200)
+	accept(viewer, token, 200)
+	request("GET", projectPath+"/members", viewer, nil, 403)
+	request("PATCH", projectPath+"/members/"+reader.ID, viewer, map[string]bool{"canPublish": true}, 403)
+	request("DELETE", projectPath+"/members/"+owner.ID, author, nil, 400)
 	request("GET", projectPath+"/document", viewer, nil, 404)
-	source := snapshot.Bundle{Entry: "openapi.yaml", Files: map[string]string{"openapi.yaml": "openapi: 3.1.0\ninfo: {title: Orders, version: '1'}\npaths: {}"}}
+	source := snapshot.Bundle{Entry: "openapi.yaml", Files: map[string]string{"openapi.yaml": "openapi: 3.1.0\ninfo: {title: Orders, version: '1'}\npaths: {/orders: {post: {operationId: createOrder, responses: {'201': {description: Created}}}}}"}}
 	publish := map[string]any{"source": source, "base": 0, "copyId": strings.Repeat("a", 26)}
 	request("POST", projectPath+"/publish", viewer, publish, 403)
 	request("POST", projectPath+"/publish", author, publish, 201)
@@ -112,6 +134,54 @@ func TestPrivatePublication(t *testing.T) {
 	if err != nil || gotProject.Revision != 1 {
 		t.Fatalf("expected last good revision: %v, %v", gotProject, err)
 	}
+	catalog := request("GET", projectPath+"/operations", viewer, nil, 200)
+	if !strings.Contains(string(catalog), "createOrder") {
+		t.Fatalf("catalog: %s", catalog)
+	}
+	detail := request("GET", projectPath+"/operations/createOrder", viewer, nil, 200)
+	if !strings.Contains(string(detail), "Created") {
+		t.Fatalf("details: %s", detail)
+	}
+	request("GET", projectPath+"/operations/missing", viewer, nil, 404)
+	request("PATCH", projectPath+"/members/"+reader.ID, author, map[string]bool{"canPublish": true}, 200)
+	if p, e := store.project(ctx, reader.ID, p.ID); e != nil || !p.CanPublish {
+		t.Fatalf("publish grant: %+v %v", p, e)
+	}
+	request("GET", projectPath+"/members", viewer, nil, 403)
+	request("PATCH", projectPath+"/members/"+reader.ID, author, map[string]bool{"canPublish": false}, 200)
+	request("POST", projectPath+"/publish", viewer, publish, 403)
+	request("DELETE", projectPath+"/members/"+reader.ID, author, nil, 200)
+	accept(viewer, token, 403)
+	request("GET", projectPath+"/document", viewer, nil, 404)
+	request("GET", projectPath+"/operations/createOrder", viewer, nil, 404)
+	request("GET", projectPath+"/operations", viewer, nil, 404)
+	// With open registration disabled, only the matching invite can create an account.
+	invitedEmail := fmt.Sprintf("invited-%d@example.test", time.Now().UnixNano())
+	code := invite(invitedEmail)
+	var roster membershipList
+	if err := json.Unmarshal(request("GET", projectPath+"/members", author, nil, 200), &roster); err != nil || len(roster.Invitations) != 1 {
+		t.Fatalf("unexpected roster: %+v, %v", roster, err)
+	}
+	request("DELETE", projectPath+"/invitations/"+roster.Invitations[0].ID, author, nil, 200)
+	handler, err = Handler(store, objects, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signup := map[string]string{"email": invitedEmail, "password": "invite-test-password"}
+	request("POST", "/register", "", signup, 403)
+	signup["invitation"] = code
+	request("POST", "/register", "", signup, 403)
+	signup["invitation"] = invite(invitedEmail)
+	signup["email"] = "wrong-" + invitedEmail
+	request("POST", "/register", "", signup, 403)
+	signup["email"] = invitedEmail
+	request("POST", "/register", "", signup, 201)
+	invitedToken, err := store.login(ctx, invitedEmail, signup["password"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept(invitedToken, signup["invitation"], 200)
+	request("GET", projectPath+"/operations", invitedToken, nil, 200)
 	// Competing commits based on revision one can only create one revision two.
 	results := make(chan error, 2)
 	for range 2 {

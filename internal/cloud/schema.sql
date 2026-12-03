@@ -39,3 +39,19 @@ CREATE TABLE IF NOT EXISTS cloud_revisions (
     object_key text NOT NULL,
     PRIMARY KEY (project_id, revision)
 );
+
+-- Before project invitations, every project was created by its personal workspace owner.
+ALTER TABLE cloud_projects ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES cloud_users;
+UPDATE cloud_projects p SET owner_id=w.owner_id
+FROM cloud_workspaces w WHERE p.workspace_id=w.id AND p.owner_id IS NULL;
+ALTER TABLE cloud_projects ALTER COLUMN owner_id SET NOT NULL;
+
+CREATE TABLE IF NOT EXISTS cloud_invitations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id uuid NOT NULL REFERENCES cloud_projects,
+    email text NOT NULL,
+    digest bytea NOT NULL UNIQUE,
+    expires_at timestamptz NOT NULL,
+    accepted_at timestamptz,
+    UNIQUE (project_id, email)
+);

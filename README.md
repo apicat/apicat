@@ -148,9 +148,24 @@ apicat-cli publish
 
 `publish [spec-directory]` collects the entry file and its relative YAML/JSON references, up to 512 files and 8 MiB of source in total. The client and server validate the snapshot. Refresh the project page after publication. Bindings live in the project's `.apicat/setting.json`. Login and revision state live under the user's `.apicat/cloud/` directory. Use `login <server-url> <email> --password-stdin` to read a password from standard input. Remote instances use HTTPS.
 
+### Members and dependency documentation
+
+From the project page, the owner can open **Manage members**, enter an email, and share the invitation link. Invitees sign in or register with that email and accept to gain read access. An active invitation allows registration even when public registration is closed. Links expire after seven days. Generating a replacement link or revoking a pending invitation invalidates the old link. Owners can grant or revoke publishing rights and remove members. Subsequent browser and CLI requests check the current membership.
+
+From the root of an API consumer project, run:
+
+```bash
+apicat-cli deps add orders https://docs.example.com/projects/<project-id>
+apicat-cli docs
+apicat-cli read orders
+apicat-cli read orders createOrder
+```
+
+Dependency aliases live in the project's `.apicat/setting.json` under `dependencies` and can be shared through Git. A frontend project can have dependencies without a publish target. Each user signs in to the corresponding instance. The CLI reads online and prints JSON. Use a `routeId` from the endpoint list to get the original operation, inherited parameters and referenced definitions, or copy the `apicat-cli read <endpoint-url>` command from the web UI. Reference keys are relative to the snapshot root. Nested references resolve relative to the file containing their definition. Use `read self` for the bound project. Publishing always targets the bound project.
+
 ## Roadmap
 
-- **Collaboration** — invitations, public projects, remote dependency reading, conflict resolution and revision rollback
+- **Collaboration** — team workspaces, public projects, conflict resolution and revision rollback
 - **Agent-native access** — raw spec endpoints, API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite

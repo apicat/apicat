@@ -37,3 +37,32 @@ func TestBindPreservesSpecResolutionAndProtectsTarget(t *testing.T) {
 		t.Fatalf("binding: %v, %v", saved, err)
 	}
 }
+
+func TestDependencySettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cwd := t.TempDir()
+	target := Binding{Server: "https://docs.example", ID: "orders"}
+	if err := AddDependency(cwd, "orders", target); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := ReadBinding(cwd); err != nil || b != nil {
+		t.Fatalf("unexpected publish target: %v %v", b, err)
+	}
+	if err := AddDependency(cwd, "orders", target); err != nil {
+		t.Fatal(err)
+	}
+	second := Binding{target.Server, "payments"}
+	if err := AddDependency(cwd, "orders", second); err == nil {
+		t.Fatal("replaced existing dependency")
+	}
+	if err := AddDependency(cwd, "self", second); err == nil {
+		t.Fatal("accepted reserved alias")
+	}
+	if err := Bind(cwd, second); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := LocalSettings(cwd)
+	if err != nil || settings.Cloud == nil || *settings.Cloud != second || settings.Dependencies["orders"] != target {
+		t.Fatalf("%+v %v", settings, err)
+	}
+}

@@ -52,6 +52,7 @@ type projectInfo struct {
 	ID                  string     `json:"id"`
 	Name                string     `json:"name"`
 	Revision            int64      `json:"revision"`
+	CanManage           bool       `json:"canManage"`
 	CanPublish          bool       `json:"canPublish"`
 	PublishedAt         *time.Time `json:"publishedAt,omitempty"`
 	lastPublishedByUser bool
@@ -65,10 +66,17 @@ func uniqueError(err error) error {
 	}
 	return err
 }
-func (s *Store) register(ctx context.Context, email, password string) error {
-	email = strings.ToLower(strings.TrimSpace(email))
+func normalizeEmail(value string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(value))
 	addr, err := mail.ParseAddress(email)
-	if err != nil || addr.Address != email || len(email) > 254 || utf8.RuneCountInString(password) < 10 || len(password) > 72 {
+	if err != nil || addr.Address != email || len(email) > 254 {
+		return "", errInvalid
+	}
+	return email, nil
+}
+func (s *Store) register(ctx context.Context, email, password, invite string) error {
+	email, err := normalizeEmail(email)
+	if err != nil || utf8.RuneCountInString(password) < 10 || len(password) > 72 {
 		return errInvalid
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -76,6 +84,17 @@ func (s *Store) register(ctx context.Context, email, password string) error {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if invite != "" {
+			digest := sha256.Sum256([]byte(invite))
+			var valid bool
+			err := tx.QueryRow(ctx, "SELECT true FROM cloud_invitations WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now() FOR SHARE", digest[:], email).Scan(&valid)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errInvitation
+			}
+			if err != nil {
+				return err
+			}
+		}
 		var id string
 		if err := tx.QueryRow(ctx, "INSERT INTO cloud_users(email,password_hash) VALUES($1,$2) RETURNING id", email, hash).Scan(&id); err != nil {
 			return uniqueError(err)
@@ -125,12 +144,12 @@ func (s *Store) identity(ctx context.Context, token string) (account, error) {
 	return a, err
 }
 func (s *Store) create(ctx context.Context, user, name string) (projectInfo, error) {
-	p := projectInfo{Name: strings.TrimSpace(name), CanPublish: true}
+	p := projectInfo{Name: strings.TrimSpace(name), CanPublish: true, CanManage: true}
 	if p.Name == "" || len(p.Name) > 180 {
 		return p, errInvalid
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, "INSERT INTO cloud_projects(workspace_id,name) SELECT id,$2 FROM cloud_workspaces WHERE owner_id=$1 RETURNING id", user, p.Name).Scan(&p.ID)
+		err := tx.QueryRow(ctx, "INSERT INTO cloud_projects(workspace_id,name,owner_id) SELECT id,$2,$1 FROM cloud_workspaces WHERE owner_id=$1 RETURNING id", user, p.Name).Scan(&p.ID)
 		if err != nil {
 			return uniqueError(err)
 		}
@@ -140,7 +159,7 @@ func (s *Store) create(ctx context.Context, user, name string) (projectInfo, err
 	return p, err
 }
 
-const visibleProjects = `SELECT p.id,p.name,p.revision,coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1,false)
+const visibleProjects = `SELECT p.id,p.name,p.revision,p.owner_id=$1,coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1,false)
  FROM cloud_projects p JOIN cloud_workspaces w ON p.workspace_id=w.id
  LEFT JOIN cloud_members m ON m.project_id=p.id AND m.user_id=$1
  LEFT JOIN cloud_revisions r ON r.project_id=p.id AND r.revision=p.revision
@@ -148,7 +167,7 @@ const visibleProjects = `SELECT p.id,p.name,p.revision,coalesce(m.can_publish,fa
 
 func scanProject(row pgx.Row) (projectInfo, error) {
 	var p projectInfo
-	err := row.Scan(&p.ID, &p.Name, &p.Revision, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
+	err := row.Scan(&p.ID, &p.Name, &p.Revision, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
 	return p, err
 }
 func (s *Store) list(ctx context.Context, user string) ([]projectInfo, error) {

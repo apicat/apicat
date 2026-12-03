@@ -64,6 +64,8 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 			status, key = 400, "提交的信息无效"
 		case errors.Is(err, errLogin):
 			status, key = 401, "请登录或检查邮箱和密码"
+		case errors.Is(err, errInvitation):
+			status, key = 403, "邀请无效、已过期或与当前邮箱不符"
 		case errors.Is(err, errDenied):
 			status, key = 404, "项目不存在或无权访问"
 		case errors.Is(err, errExists):
@@ -110,8 +112,17 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.GET("/api/cloud/projects/:id", s.project)
 	e.GET("/api/cloud/projects/:id/document", s.document)
 	e.POST("/api/cloud/projects/:id/publish", s.publish)
+	e.GET("/api/cloud/projects/:id/members", s.members)
+	e.PATCH("/api/cloud/projects/:id/members/:user", s.changeMember)
+	e.DELETE("/api/cloud/projects/:id/members/:user", s.changeMember)
+	e.POST("/api/cloud/projects/:id/invitations", s.invite)
+	e.DELETE("/api/cloud/projects/:id/invitations/:invite", s.revokeInvitation)
+	e.POST("/api/cloud/invitations/accept", s.invitation)
+	e.POST("/api/cloud/invitations/preview", s.invitation)
+	e.GET("/api/cloud/projects/:id/operations", s.readOperations)
+	e.GET("/api/cloud/projects/:id/operations/:route", s.readOperations)
 	e.GET("/assets/*", echo.WrapHandler(http.FileServer(http.FS(assets))))
-	for _, route := range []string{"/", "/login", "/projects/:id", "/projects/:id/endpoints/:operationId", "/projects/:id/components"} {
+	for _, route := range []string{"/", "/login", "/invite", "/projects/:id/members", "/projects/:id", "/projects/:id/endpoints/:operationId", "/projects/:id/components"} {
 		e.GET(route, func(c *echo.Context) error { return c.HTMLBlob(200, index) })
 	}
 	return http.NewCrossOriginProtection().Handler(e), nil
@@ -140,14 +151,14 @@ func tokenFor(c *echo.Context) string {
 	return ""
 }
 func (s *service) register(c *echo.Context) error {
-	if !s.registration {
-		return fail(403, "当前实例已关闭注册", nil)
-	}
-	var input credentialsForm
+	var input struct{ Email, Password, Invitation string }
 	if err := decode(c, &input, 4096); err != nil {
 		return err
 	}
-	if err := s.store.register(c.Request().Context(), input.Email, input.Password); err != nil {
+	if !s.registration && input.Invitation == "" {
+		return fail(403, "当前实例已关闭注册", nil)
+	}
+	if err := s.store.register(c.Request().Context(), input.Email, input.Password, input.Invitation); err != nil {
 		return err
 	}
 	return c.JSON(201, map[string]bool{"created": true})

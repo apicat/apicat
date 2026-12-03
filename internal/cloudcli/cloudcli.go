@@ -53,6 +53,9 @@ func privatePath(kind, key string) (string, error) {
 	return filepath.Join(home, ".apicat", "cloud", kind, fmt.Sprintf("%x.json", sha256.Sum256([]byte(key)))), nil
 }
 func (c client) call(ctx context.Context, method, path string, input, output any) error {
+	return c.callLimit(ctx, method, path, input, output, 1<<20)
+}
+func (c client) callLimit(ctx context.Context, method, path string, input, output any, limit int64) error {
 	var body bytes.Buffer
 	if input != nil {
 		if err := json.NewEncoder(&body).Encode(input); err != nil {
@@ -72,7 +75,7 @@ func (c client) call(ctx context.Context, method, path string, input, output any
 		return err
 	}
 	defer res.Body.Close()
-	decoder := json.NewDecoder(io.LimitReader(res.Body, 1<<20))
+	decoder := json.NewDecoder(io.LimitReader(res.Body, limit))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		var status struct{ Error string }
 		_ = decoder.Decode(&status)
@@ -114,6 +117,12 @@ func Run(ctx context.Context, args []string) error {
 		return login(ctx, args)
 	case "bind":
 		return bind(ctx, args)
+	case "deps":
+		return dependency(ctx, args)
+	case "docs":
+		return listDocs(args)
+	case "read":
+		return read(ctx, args)
 	case "publish":
 		return publish(ctx, args)
 	default:
@@ -172,37 +181,27 @@ func bind(ctx context.Context, args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: apicat-cli bind <project-url>")
 	}
-	origin, p, err := endpoint(args[1])
+	target, route, err := projectURL(args[1])
 	if err != nil {
 		return err
 	}
-	id, ok := strings.CutPrefix(p, "/projects/")
-	if !ok || !idPattern.MatchString(id) {
-		return errors.New("expected /projects/<project-id>")
+	if route != "" {
+		return errors.New("bind requires a project URL")
 	}
 	current, err := project.ReadBinding(cwd)
 	if err != nil {
 		return err
 	}
-	target := project.Binding{Server: origin, ID: id}
 	if current != nil && *current != target {
 		return fmt.Errorf("already bound to %s/projects/%s", current.Server, current.ID)
 	}
-	c, err := active(origin)
-	if err != nil {
+	if err := checkAccess(ctx, target); err != nil {
 		return err
-	}
-	var remote struct{ ID string }
-	if err := c.call(ctx, "GET", p, nil, &remote); err != nil {
-		return err
-	}
-	if remote.ID != id {
-		return errors.New("project ID mismatch")
 	}
 	if err := project.Bind(cwd, target); err != nil {
 		return err
 	}
-	fmt.Printf("Bound to %s%s\n", origin, p)
+	fmt.Printf("Bound to %s/projects/%s\n", target.Server, target.ID)
 	return nil
 }
 func publish(ctx context.Context, args []string) error {

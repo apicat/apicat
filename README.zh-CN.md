@@ -148,9 +148,24 @@ apicat-cli publish
 
 `publish [spec-directory]` 收集入口和相对引用的 YAML/JSON 文档，上限为 512 个文件、源文件合计 8 MiB。两端均校验，发布成功后在项目页刷新查看。绑定保存在项目级 `.apicat/setting.json`，登录和修订信息保存在用户目录的 `.apicat/cloud/`。密码可用 `login <服务地址> <邮箱> --password-stdin` 从标准输入读取。远端实例使用 HTTPS。
 
+### 成员与依赖文档
+
+项目负责人在项目页点「管理成员」，输入对方邮箱，复制邀请链接交给对方。对方用匹配的邮箱登录或注册后接受邀请，即可只读访问。关闭公开注册的实例也允许受邀邮箱通过有效链接注册。邀请有效期 7 天，重新生成或撤销后旧链接失效。负责人可授予或撤销发布权限、移除成员。移除后该账号的网页与 CLI 请求都会重新检查访问权限。
+
+在使用这些 API 的项目根目录运行：
+
+```bash
+apicat-cli deps add orders https://docs.example.com/projects/<项目ID>
+apicat-cli docs
+apicat-cli read orders
+apicat-cli read orders createOrder
+```
+
+依赖短名保存在项目级 `.apicat/setting.json` 的 `dependencies` 中，可随 Git 共享。纯前端项目也可以只配置依赖。每个人需要登录对应实例，CLI 在线输出 JSON。`read orders` 列出接口，读取详情时使用列表中的 `routeId`，也可直接复制网页上的 `apicat-cli read <接口链接>`。详情包含原始操作定义、继承的参数及其引用；引用键相对于快照根目录，每个定义中的相对路径按该文件所在目录解析。绑定项目可用 `read self` 读取。`publish` 仍只发布绑定项目。
+
 ## 路线图
 
-- **团队协作** — 成员邀请、公开项目、依赖文档读取、冲突合并与历史回滚
+- **团队协作** — 团队工作区、公开项目、冲突合并与历史回滚
 - **Agent 原生访问** — 原始 spec 端点、API 发现与搜索、MCP Server（原生对接 Claude Code / Cursor 等）
 
 ## 关于 v3 重写

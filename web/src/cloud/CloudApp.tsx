@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import {
   BrowserRouter,
   Link,
@@ -6,10 +6,13 @@ import {
   Route,
   Routes,
   useNavigate,
+  useLocation,
   useParams,
   useSearchParams,
 } from 'react-router-dom'
 import { BookOpen, ChevronRight, LockKeyhole, Plus, Search } from 'lucide-react'
+import { Feedback, useResource } from './resources'
+import { Members, AcceptInvite } from './Members'
 import { Brand } from '@/components/brand'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { CopyableCode } from '@/components/copyable-code'
@@ -26,39 +29,13 @@ type Project = {
   id: string
   name: string
   revision: number
+  canManage: boolean
   canPublish: boolean
   publishedAt?: string
 }
 const send = (data: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(data) })
 
-function useResource<T>(path: string) {
-  const [result, setResult] = useState<{ path: string; data?: T; error?: Error }>()
-  useEffect(() => {
-    const controller = new AbortController()
-    api<T>(path, { signal: controller.signal }).then(
-      (data) => {
-        if (!controller.signal.aborted) setResult({ path, data })
-      },
-      (error) => {
-        if (!controller.signal.aborted) setResult({ path, error: asError(error) })
-      },
-    )
-    return () => controller.abort()
-  }, [path])
-  return result?.path === path ? result : undefined
-}
-function Feedback({ error }: { error?: Error }) {
-  const { t, errorText } = useI18n()
-  return (
-    <p
-      role={error ? 'alert' : 'status'}
-      className={error ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}
-    >
-      {error ? errorText(error) : t('正在加载文档…')}
-    </p>
-  )
-}
-function Login({ registration }: { registration: boolean }) {
+function Login({ registration, invitation }: { registration: boolean; invitation?: string }) {
   const { t } = useI18n()
   const [signup, setSignup] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -69,7 +46,7 @@ function Login({ registration }: { registration: boolean }) {
     setBusy(true)
     setError(undefined)
     try {
-      if (signup) await api('/cloud/register', send(values))
+      if (signup) await api('/cloud/register', send({ ...values, invitation }))
       await api('/cloud/login', send(values))
       window.location.reload()
     } catch (e) {
@@ -103,7 +80,7 @@ function Login({ registration }: { registration: boolean }) {
           {t(signup ? '注册并登录' : '登录')}
         </Button>
       </form>
-      {registration && (
+      {(registration || invitation) && (
         <Button
           variant="link"
           className="mt-3 px-0"
@@ -278,7 +255,8 @@ function Reader({ project }: { project: Project }) {
 function ProjectPage() {
   const { projectId, operationId } = useParams()
   const { t } = useI18n()
-  const details = useResource<Project>('/cloud/projects/' + projectId)
+  const { key } = useLocation()
+  const details = useResource<Project>('/cloud/projects/' + projectId, key)
   if (!details?.data) return <Feedback error={details?.error} />
   const project = details.data
   return (
@@ -291,12 +269,31 @@ function ProjectPage() {
           <LockKeyhole size={12} />
           {t('私有项目')}
         </Badge>
+        {project.canManage && (
+          <Link className="ml-auto text-sm underline" to={'/projects/' + project.id + '/members'}>
+            {t('管理成员')}
+          </Link>
+        )}
       </div>
       {!operationId && (
         <div className="space-y-1 rounded-lg border bg-card p-4 text-sm">
           <p className="font-medium">{t('绑定本地项目')}</p>
           <CopyableCode
             value={'apicat-cli bind ' + window.location.origin + '/projects/' + project.id}
+          />
+        </div>
+      )}
+      {project.revision > 0 && (
+        <div className="space-y-1 text-sm">
+          <span className="mr-2 text-muted-foreground">{t('给 Agent 的读取命令')}</span>
+          <CopyableCode
+            value={
+              'apicat-cli read ' +
+              window.location.origin +
+              '/projects/' +
+              project.id +
+              (operationId ? '/endpoints/' + operationId : '')
+            }
           />
         </div>
       )}
@@ -310,12 +307,15 @@ function ProjectPage() {
 }
 function Workspace() {
   const { t } = useI18n()
+  const location = useLocation()
+  const invitation = location.pathname === '/invite' ? location.hash.slice(1) : undefined
   const session = useResource<Session>('/cloud/session')
   const [error, setError] = useState<Error>()
   async function logout() {
     try {
       await api('/cloud/logout', send({}))
-      window.location.assign('/')
+      if (invitation) window.location.reload()
+      else window.location.assign('/')
     } catch (e) {
       setError(asError(e))
     }
@@ -342,10 +342,15 @@ function Workspace() {
         {!session?.data ? (
           <Feedback error={session?.error} />
         ) : !session.data.account ? (
-          <Login registration={session.data.registration} />
+          <Login registration={session.data.registration} invitation={invitation} />
         ) : (
           <Routes>
             <Route path="/" element={<Projects />} />
+            <Route
+              path="/invite"
+              element={<AcceptInvite token={invitation ?? ''} email={session.data.account.email} />}
+            />
+            <Route path="/projects/:projectId/members" element={<Members />} />
             <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path="/projects/:projectId" element={<ProjectPage />} />
             <Route path="/projects/:projectId/endpoints/:operationId" element={<ProjectPage />} />

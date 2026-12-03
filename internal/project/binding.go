@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
 type Binding struct {
@@ -13,70 +14,71 @@ type Binding struct {
 	ID     string `json:"id"`
 }
 
-// ReadBinding returns nil for a project that has never been bound.
-func ReadBinding(cwd string) (*Binding, error) {
-	if _, err := DirFor(cwd); err != nil {
-		return nil, err
-	}
+// LocalSettings reads only this working copy's cloud relationships.
+func LocalSettings(cwd string) (Settings, error) {
 	name := filepath.Join(cwd, ".apicat", "setting.json")
-	data, err := os.ReadFile(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+	settings, _, err := readSettings(name)
+	if err == nil && settings.Cloud != nil && (settings.Cloud.Server == "" || settings.Cloud.ID == "") {
+		return Settings{}, fmt.Errorf("incomplete cloud binding in %s", name)
 	}
-	if err != nil {
-		return nil, err
-	}
-	var settings struct {
-		Cloud *Binding `json:"cloud"`
-	}
-	if err = json.Unmarshal(data, &settings); err != nil {
-		return nil, err
-	}
-	if settings.Cloud != nil && (settings.Cloud.Server == "" || settings.Cloud.ID == "") {
-		return nil, fmt.Errorf("incomplete cloud binding in %s", name)
-	}
-	return settings.Cloud, nil
+	return settings, err
+}
+func ReadBinding(cwd string) (*Binding, error) {
+	settings, err := LocalSettings(cwd)
+	return settings.Cloud, err
 }
 
-// Bind preserves the effective settings, including a fallback's relative spec_dir.
-func Bind(cwd string, target Binding) error {
+var aliasPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$`)
+
+func AddDependency(cwd, alias string, target Binding) error {
+	if !aliasPattern.MatchString(alias) || alias == "self" {
+		return fmt.Errorf("invalid dependency alias %q", alias)
+	}
+	return setTarget(cwd, alias, target)
+}
+func Bind(cwd string, target Binding) error { return setTarget(cwd, "self", target) }
+
+func setTarget(cwd, alias string, target Binding) error {
 	dir := filepath.Join(cwd, ".apicat")
 	release, err := LockFile(filepath.Join(dir, ".bind.lock"))
 	if err != nil {
 		return err
 	}
 	defer release()
-	old, err := ReadBinding(cwd)
+	name := filepath.Join(dir, "setting.json")
+	settings, found, err := readSettings(name)
 	if err != nil {
 		return err
 	}
-	if old != nil {
-		if *old == target {
-			return nil
-		}
-		return fmt.Errorf("already bound to %s/projects/%s", old.Server, old.ID)
-	}
-	name := filepath.Join(dir, "setting.json")
-	data, err := os.ReadFile(name)
-	if errors.Is(err, os.ErrNotExist) {
-		root, e := Root()
-		if e != nil {
-			return e
-		}
-		data, err = os.ReadFile(filepath.Join(root, Encode(cwd), "setting.json"))
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	settings := map[string]json.RawMessage{}
-	if len(data) > 0 {
-		if err := json.Unmarshal(data, &settings); err != nil {
+	if !found {
+		root, err := Root()
+		if err != nil {
 			return err
 		}
+		fallback, _, err := readSettings(filepath.Join(root, Encode(cwd), "setting.json"))
+		if err != nil {
+			return err
+		}
+		settings.SpecDir = fallback.SpecDir
 	}
-	settings["cloud"], err = json.Marshal(target)
-	if err != nil {
-		return err
+	var prev *Binding
+	if alias == "self" {
+		prev = settings.Cloud
+		settings.Cloud = &target
+	} else {
+		if old, ok := settings.Dependencies[alias]; ok {
+			prev = &old
+		}
+		if settings.Dependencies == nil {
+			settings.Dependencies = map[string]Binding{}
+		}
+		settings.Dependencies[alias] = target
+	}
+	if prev != nil {
+		if *prev == target {
+			return nil
+		}
+		return fmt.Errorf("%s already bound to %s/projects/%s", alias, prev.Server, prev.ID)
 	}
 	return WriteJSON(name, settings)
 }

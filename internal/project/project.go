@@ -46,12 +46,12 @@ func DirFor(projectPath string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve project path: %w", err)
 	}
-	specDir, found, err := readSpecDir(filepath.Join(abs, ".apicat", "setting.json"))
+	config, found, err := readSettings(filepath.Join(abs, ".apicat", "setting.json"))
 	if err != nil {
 		return "", err
 	}
-	if found && strings.TrimSpace(specDir) != "" {
-		return resolveSpecDir(abs, specDir), nil
+	if found && strings.TrimSpace(config.SpecDir) != "" {
+		return resolveSpecDir(abs, config.SpecDir), nil
 	}
 	root, err := Root()
 	if err != nil {
@@ -59,12 +59,12 @@ func DirFor(projectPath string) (string, error) {
 	}
 	defaultDir := filepath.Join(root, Encode(abs))
 	if !found {
-		specDir, _, err = readSpecDir(filepath.Join(defaultDir, "setting.json"))
+		config, _, err = readSettings(filepath.Join(defaultDir, "setting.json"))
 		if err != nil {
 			return "", err
 		}
-		if strings.TrimSpace(specDir) != "" {
-			return resolveSpecDir(abs, specDir), nil
+		if strings.TrimSpace(config.SpecDir) != "" {
+			return resolveSpecDir(abs, config.SpecDir), nil
 		}
 	}
 	return defaultDir, nil
@@ -77,29 +77,32 @@ func resolveSpecDir(projectDir, specDir string) string {
 	return filepath.Join(projectDir, specDir)
 }
 
-// readSpecDir distinguishes an absent config from an existing empty setting.
-func readSpecDir(configPath string) (specDir string, found bool, err error) {
+type Settings struct {
+	SpecDir      string             `json:"spec_dir,omitempty"`
+	Cloud        *Binding           `json:"cloud,omitempty"`
+	Dependencies map[string]Binding `json:"dependencies,omitempty"`
+}
+
+// readSettings distinguishes an absent config from an existing empty setting.
+func readSettings(configPath string) (Settings, bool, error) {
 	data, err := os.ReadFile(configPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
+		return Settings{}, false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("cannot read config %s: %w", configPath, err)
+		return Settings{}, false, fmt.Errorf("cannot read config %s: %w", configPath, err)
 	}
-	var config *struct {
-		SpecDir string   `json:"spec_dir"`
-		Cloud   *Binding `json:"cloud"`
-	}
+	var config *Settings
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil {
-		return "", true, fmt.Errorf("invalid config %s: %w", configPath, err)
+		return Settings{}, true, fmt.Errorf("invalid config %s: %w", configPath, err)
 	}
 	if config == nil {
-		return "", true, fmt.Errorf("invalid config %s: expected a JSON object", configPath)
+		return Settings{}, true, fmt.Errorf("invalid config %s: expected a JSON object", configPath)
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return "", true, fmt.Errorf("invalid config %s: expected a single JSON object", configPath)
+		return Settings{}, true, fmt.Errorf("invalid config %s: expected a single JSON object", configPath)
 	}
-	return config.SpecDir, true, nil
+	return *config, true, nil
 }
