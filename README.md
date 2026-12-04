@@ -126,9 +126,9 @@ Then ask your agent to create or update your API spec; it picks up the conventio
 
 If you explicitly choose a spec directory inside your project, the skill also creates or updates `.apicat/setting.json` to point to it, unless you ask not to persist the choice. If you leave the directory unspecified, existing configuration takes precedence; using apicat's default directory does not require creating a settings file.
 
-## Private Cloud documentation
+## Cloud documentation hosting
 
-`apicat-server` serves read-only documentation. This first release supports personal workspaces, browser registration and sign-in, private project creation, CLI binding and publication. Supply a PostgreSQL database and an existing private S3-compatible bucket.
+`apicat-server` serves read-only documentation. Create a project in your personal workspace, publish from the CLI and share project or endpoint links. Supply a PostgreSQL database and an existing private S3-compatible bucket.
 
 | Server environment variable | Purpose |
 |---|---|
@@ -147,6 +147,12 @@ apicat-cli publish
 ```
 
 `publish [spec-directory]` collects the entry file and its relative YAML/JSON references, up to 512 files and 8 MiB of source in total. The client and server validate the snapshot. Refresh the project page after publication. Bindings live in the project's `.apicat/setting.json`. Login and revision state live under the user's `.apicat/cloud/` directory. Use `login <server-url> <email> --password-stdin` to read a password from standard input. Remote instances use HTTPS.
+
+### Public and private projects
+
+New projects default to private. Existing projects also stay private after upgrading. Project owners can choose **Public project** at creation or select **Make public** or **Make private** on the project page. Anyone with a public link can browse the latest endpoints and schemas without signing in. Only project members can browse revision history.
+
+Give an agent the **Raw OpenAPI document** link from the project page to read the latest entry and its relative `$ref` files. The entry URL, `/api/cloud/projects/<project-id>/raw/openapi`, stays the same across publications. Switching back to private applies private access rules to subsequent requests for those links immediately. Using `apicat-cli read` still requires signing in to the instance.
 
 ### Pulling and merging documents
 
@@ -187,8 +193,8 @@ Members with publish access can choose **Restore** on an earlier revision. For e
 
 ## Roadmap
 
-- **Collaboration** — team workspaces and public projects
-- **Agent-native access** — raw spec endpoints, API discovery/search, MCP server for Claude Code / Cursor and friends
+- **Collaboration** — team workspaces and project grouping
+- **Agent-native access** — API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite
 

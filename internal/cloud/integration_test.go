@@ -77,6 +77,9 @@ func TestPrivatePublication(t *testing.T) {
 	if err := json.Unmarshal(request("POST", "/projects", author, map[string]string{"name": "Orders"}, 201), &p); err != nil {
 		t.Fatal(err)
 	}
+	if p.Visibility != "private" {
+		t.Fatalf("default visibility: %q", p.Visibility)
+	}
 	projectPath := "/projects/" + p.ID
 	invite := func(email string) string {
 		t.Helper()
@@ -220,6 +223,7 @@ func TestPrivatePublication(t *testing.T) {
 		body, _ := io.ReadAll(w.Result().Body)
 		t.Fatalf("cross-site write: %d %s", w.Code, body)
 	}
+	testProjectVisibility(t, handler, request, reader, author, viewer, outsider)
 	testRevisionHistory(t, store, objects, request, owner, reader, author, viewer, outsider)
 	t.Run("CLI pull collaboration", func(t *testing.T) { testPullCollaboration(t, handler, store, owner, reader) })
 }

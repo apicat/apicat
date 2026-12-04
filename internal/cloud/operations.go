@@ -17,12 +17,9 @@ type operationSummary struct {
 }
 
 func (s *service) readOperations(c *echo.Context) error {
-	_, p, err := s.access(c)
+	p, err := s.documentProject(c)
 	if err != nil {
 		return err
-	}
-	if p.Revision == 0 {
-		return fail(404, "项目尚未发布文档", nil)
 	}
 	ctx := c.Request().Context()
 	data, err := s.objects.get(ctx, p.key)

@@ -12,7 +12,7 @@ import (
 func testRevisionHistory(t *testing.T, store *Store, objects *Objects, request func(string, string, string, any, int) []byte, owner, reader account, author, viewer, outsider string) {
 	t.Helper()
 	ctx := t.Context()
-	p, err := store.create(ctx, owner.ID, "History")
+	p, err := store.create(ctx, owner.ID, "History", "private")
 	if err != nil {
 		t.Fatal(err)
 	}

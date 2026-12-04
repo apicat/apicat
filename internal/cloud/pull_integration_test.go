@@ -17,7 +17,7 @@ func testPullCollaboration(t *testing.T, handler http.Handler, store *Store, own
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	ctx := t.Context()
-	p, err := store.create(ctx, owner.ID, "Pull collaboration")
+	p, err := store.create(ctx, owner.ID, "Pull collaboration", "private")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,4 +189,16 @@ components:
 		t.Fatal(err)
 	}
 	run(b, "404", "pull", specDir)
+	url := server.URL + "/projects/" + p.ID
+	if err := store.setVisibility(ctx, owner.ID, p.ID, "public"); err != nil {
+		t.Fatal(err)
+	}
+	run(checkout{t.TempDir(), t.TempDir()}, "log in", "read", url)
+	if out := run(b, "", "read", url); !strings.Contains(out, "revision") {
+		t.Fatal(out)
+	}
+	if err := store.setVisibility(ctx, owner.ID, p.ID, "private"); err != nil {
+		t.Fatal(err)
+	}
+	run(b, "404", "read", url)
 }

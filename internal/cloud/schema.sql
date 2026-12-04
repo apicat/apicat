@@ -58,3 +58,6 @@ CREATE TABLE IF NOT EXISTS cloud_invitations (
 
 ALTER TABLE cloud_revisions ADD COLUMN IF NOT EXISTS restored_from bigint
     CHECK (restored_from > 0 AND restored_from < revision);
+
+ALTER TABLE cloud_projects ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'private'
+    CHECK (visibility IN ('private', 'public'));

@@ -51,6 +51,7 @@ type account struct {
 type projectInfo struct {
 	ID                  string     `json:"id"`
 	Name                string     `json:"name"`
+	Visibility          string     `json:"visibility"`
 	Revision            int64      `json:"revision"`
 	CanReadHistory      bool       `json:"canReadHistory"`
 	CanManage           bool       `json:"canManage"`
@@ -144,13 +145,20 @@ func (s *Store) identity(ctx context.Context, token string) (account, error) {
 	}
 	return a, err
 }
-func (s *Store) create(ctx context.Context, user, name string) (projectInfo, error) {
-	p := projectInfo{Name: strings.TrimSpace(name), CanPublish: true, CanManage: true, CanReadHistory: true}
-	if p.Name == "" || len(p.Name) > 180 {
+func validVisibility(value string) bool {
+	return value == "private" || value == "public"
+}
+
+func (s *Store) create(ctx context.Context, user, name, visibility string) (projectInfo, error) {
+	if visibility == "" {
+		visibility = "private"
+	}
+	p := projectInfo{Name: strings.TrimSpace(name), Visibility: visibility, CanPublish: true, CanManage: true, CanReadHistory: true}
+	if p.Name == "" || len(p.Name) > 180 || !validVisibility(visibility) {
 		return p, errInvalid
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, "INSERT INTO cloud_projects(workspace_id,name,owner_id) SELECT id,$2,$1 FROM cloud_workspaces WHERE owner_id=$1 RETURNING id", user, p.Name).Scan(&p.ID)
+		err := tx.QueryRow(ctx, "INSERT INTO cloud_projects(workspace_id,name,owner_id,visibility) SELECT id,$2,$1,$3 FROM cloud_workspaces WHERE owner_id=$1 RETURNING id", user, p.Name, visibility).Scan(&p.ID)
 		if err != nil {
 			return uniqueError(err)
 		}
@@ -160,19 +168,20 @@ func (s *Store) create(ctx context.Context, user, name string) (projectInfo, err
 	return p, err
 }
 
-const visibleProjects = `SELECT p.id,p.name,p.revision,m.user_id IS NOT NULL,p.owner_id=$1,coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1 AND r.restored_from IS NULL,false)
+const projectSelect = `SELECT p.id,p.name,p.visibility,p.revision,m.user_id IS NOT NULL,coalesce(p.owner_id=$1,false),coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1 AND r.restored_from IS NULL,false)
  FROM cloud_projects p JOIN cloud_workspaces w ON p.workspace_id=w.id
  LEFT JOIN cloud_members m ON m.project_id=p.id AND m.user_id=$1
- LEFT JOIN cloud_revisions r ON r.project_id=p.id AND r.revision=p.revision
- WHERE (m.user_id IS NOT NULL OR w.owner_id=$1)`
+ LEFT JOIN cloud_revisions r ON r.project_id=p.id AND r.revision=p.revision`
+
+const workspaceAccess = `m.user_id IS NOT NULL OR w.owner_id=$1`
 
 func scanProject(row pgx.Row) (projectInfo, error) {
 	var p projectInfo
-	err := row.Scan(&p.ID, &p.Name, &p.Revision, &p.CanReadHistory, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
+	err := row.Scan(&p.ID, &p.Name, &p.Visibility, &p.Revision, &p.CanReadHistory, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
 	return p, err
 }
 func (s *Store) list(ctx context.Context, user string) ([]projectInfo, error) {
-	rows, err := s.pool.Query(ctx, visibleProjects+" ORDER BY p.name,p.id", user)
+	rows, err := s.pool.Query(ctx, projectSelect+" WHERE "+workspaceAccess+" ORDER BY p.name,p.id", user)
 	if err != nil {
 		return nil, err
 	}
@@ -188,12 +197,27 @@ func (s *Store) list(ctx context.Context, user string) ([]projectInfo, error) {
 	return result, rows.Err()
 }
 func (s *Store) project(ctx context.Context, user, id string) (projectInfo, error) {
-	p, err := scanProject(s.pool.QueryRow(ctx, visibleProjects+" AND p.id=$2", user, id))
+	var viewer *string
+	if user != "" {
+		viewer = &user
+	}
+	p, err := scanProject(s.pool.QueryRow(ctx, projectSelect+" WHERE p.id=$2 AND ("+workspaceAccess+" OR p.visibility='public')", viewer, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = errDenied
 	}
 	return p, err
 }
+func (s *Store) setVisibility(ctx context.Context, owner, project, value string) error {
+	if !validVisibility(value) {
+		return errInvalid
+	}
+	result, err := s.pool.Exec(ctx, "UPDATE cloud_projects SET visibility=$3 WHERE id=$1 AND owner_id=$2", project, owner, value)
+	if err == nil && result.RowsAffected() == 0 {
+		return errDenied
+	}
+	return err
+}
+
 func (s *Store) commit(ctx context.Context, user, id, key string, base int64, restoredFrom *int64) (publicationResult, error) {
 	var result publicationResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

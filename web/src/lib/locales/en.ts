@@ -59,7 +59,17 @@ export const en = {
   尚未发布: 'Unpublished',
   '第 {revision} 版': 'Revision {revision}',
   尚无项目: 'No projects yet',
-  创建私有项目: 'Create private project',
+  创建项目: 'Create project',
+  公开项目: 'Public project',
+  项目可见性: 'Project visibility',
+  设为公开: 'Make public',
+  设为私有: 'Make private',
+  '原始 OpenAPI 文档': 'Raw OpenAPI document',
+  文档文件不存在: 'Document file not found',
+  '任何持有链接的人都可以免登录查看最新版文档和 OpenAPI 源文件。历史版本仅项目成员可见。':
+    'Anyone with the link can read the latest documentation and OpenAPI source files without signing in. Only project members can view revision history.',
+  '保存后，项目外的访客将失去对文档及其源文件的访问权限。':
+    'Visitors outside the project will lose access to the documentation and its source files.',
   项目名称: 'Project name',
   我的项目: 'My projects',
   '已有账号，去登录': 'Sign in with an existing account',

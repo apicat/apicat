@@ -30,6 +30,40 @@ func (s *service) source(c *echo.Context) error {
 	return c.JSON(200, map[string]any{"revision": p.Revision, "source": stored.Source})
 }
 
+// The virtual entry name stays stable when a project switches between YAML and JSON.
+// Relative references resolve alongside it, within the current publication only.
+func (s *service) rawFile(c *echo.Context) error {
+	if c.QueryParams().Has("revision") {
+		return errInvalid
+	}
+	p, err := s.documentProject(c)
+	if err != nil {
+		return err
+	}
+	data, err := s.objects.get(c.Request().Context(), p.key)
+	if err != nil {
+		return err
+	}
+	var stored struct{ Source snapshot.Bundle }
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return err
+	}
+	name := strings.TrimPrefix(c.Request().URL.Path, "/api/cloud/projects/"+p.ID+"/raw/")
+	if name == "openapi" {
+		name = stored.Source.Entry
+	}
+	file, ok := stored.Source.Files[name]
+	if !ok {
+		return fail(404, "文档文件不存在", nil)
+	}
+	media := "application/yaml"
+	if strings.EqualFold(path.Ext(name), ".json") {
+		media = "application/json"
+	}
+	c.Response().Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	return c.Blob(200, media, []byte(file))
+}
+
 type publication struct {
 	Source   snapshot.Bundle `json:"source"`
 	Document *model.APIDoc   `json:"document"`

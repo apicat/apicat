@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import {
   BrowserRouter,
   Link,
@@ -10,9 +10,10 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom'
-import { BookOpen, ChevronRight, History, LockKeyhole, Plus, Search } from 'lucide-react'
+import { BookOpen, ChevronRight, Globe, History, LockKeyhole, Plus, Search } from 'lucide-react'
 import { Feedback, useResource } from './resources'
 import { RevisionHistory } from './RevisionHistory'
+import { ProjectVisibility, type Visibility } from './ProjectVisibility'
 import { documentPath } from '@/lib/utils'
 import { Members, AcceptInvite } from './Members'
 import { Brand } from '@/components/brand'
@@ -23,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AvailableSchemas, EndpointDoc, Markdown, Method, SchemaTree } from '@/components/docs'
 import { api } from '@/lib/api'
-import { asError, useI18n } from '@/lib/i18n'
+import { asError, MessageError, useI18n } from '@/lib/i18n'
 import type { APIDoc, Endpoint } from '@/lib/types'
 
 type Session = { account: { email: string } | null; registration: boolean }
@@ -31,6 +32,7 @@ type Project = {
   id: string
   name: string
   revision: number
+  visibility: Visibility
   canReadHistory: boolean
   canManage: boolean
   canPublish: boolean
@@ -131,9 +133,20 @@ function Projects() {
           {t('项目名称')}
           <Input name="name" required maxLength={180} />
         </label>
+        <label className="grid gap-2 text-sm">
+          {t('项目可见性')}
+          <select
+            name="visibility"
+            defaultValue="private"
+            className="h-9 rounded-md border bg-background px-3"
+          >
+            <option value="private">{t('私有项目')}</option>
+            <option value="public">{t('公开项目')}</option>
+          </select>
+        </label>
         <Button disabled={busy}>
           <Plus size={16} />
-          {t('创建私有项目')}
+          {t('创建项目')}
         </Button>
         {error && <Feedback error={error} />}
       </form>
@@ -146,7 +159,11 @@ function Projects() {
           {list.data.map((p) => (
             <li key={p.id}>
               <Link className="flex items-center gap-3 p-4 hover:bg-hover" to={'/projects/' + p.id}>
-                <LockKeyhole size={16} />
+                {p.visibility === 'public' ? (
+                  <Globe size={16} aria-label={t('公开项目')} />
+                ) : (
+                  <LockKeyhole size={16} aria-label={t('私有项目')} />
+                )}
                 <span className="flex-1 font-medium">{p.name}</span>
                 <span className="text-sm text-muted-foreground">
                   {p.revision ? t('第 {revision} 版', { revision: p.revision }) : t('尚未发布')}
@@ -281,13 +298,23 @@ function Reader({ project }: { project: Project }) {
     </div>
   )
 }
-function ProjectPage() {
+function ProjectPage({ login }: { login?: ReactNode }) {
   const { projectId, operationId, revision } = useParams()
   const { t } = useI18n()
   const { key } = useLocation()
-  const details = useResource<Project>('/cloud/projects/' + projectId, key)
+  const [refresh, setRefresh] = useState(0)
+  const [signingIn, setSigningIn] = useState(false)
+  const details = useResource<Project>('/cloud/projects/' + projectId, key + ':' + refresh)
+  if (
+    login &&
+    (signingIn ||
+      (details?.error instanceof MessageError && details.error.key === '请登录或检查邮箱和密码'))
+  )
+    return login
   if (!details?.data) return <Feedback error={details?.error} />
   const project = details.data
+  const isPublic = project.visibility === 'public'
+  const rawURL = window.location.origin + '/api/cloud/projects/' + project.id + '/raw/openapi'
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -295,8 +322,8 @@ function ProjectPage() {
           <h1 className="text-2xl font-semibold">{project.name}</h1>
         </Link>
         <Badge variant="outline">
-          <LockKeyhole size={12} />
-          {t('私有项目')}
+          {isPublic ? <Globe size={12} /> : <LockKeyhole size={12} />}
+          {t(isPublic ? '公开项目' : '私有项目')}
         </Badge>
         {revision && <Badge variant="secondary">{t('第 {revision} 版', { revision })}</Badge>}
         {project.canReadHistory && (
@@ -313,13 +340,25 @@ function ProjectPage() {
             {t('查看最新版')}
           </Link>
         )}
+        {login && (
+          <Button className="ml-auto" variant="ghost" onClick={() => setSigningIn(true)}>
+            {t('登录')}
+          </Button>
+        )}
+        {project.canManage && !revision && (
+          <ProjectVisibility
+            id={project.id}
+            visibility={project.visibility}
+            onChange={() => setRefresh((v) => v + 1)}
+          />
+        )}
         {project.canManage && !revision && (
           <Link className="text-sm underline" to={'/projects/' + project.id + '/members'}>
             {t('管理成员')}
           </Link>
         )}
       </div>
-      {!operationId && !revision && (
+      {project.canReadHistory && !operationId && !revision && (
         <div className="space-y-1 rounded-lg border bg-card p-4 text-sm">
           <p className="font-medium">{t('绑定本地项目')}</p>
           <CopyableCode
@@ -327,7 +366,15 @@ function ProjectPage() {
           />
         </div>
       )}
-      {project.revision > 0 && !revision && (
+      {isPublic && project.revision > 0 && !revision && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <a className="underline" href={rawURL}>
+            {t('原始 OpenAPI 文档')}
+          </a>
+          <CopyableCode value={rawURL} />
+        </div>
+      )}
+      {!login && project.revision > 0 && !revision && (
         <div className="space-y-1 text-sm">
           <span className="mr-2 text-muted-foreground">{t('给 Agent 的读取命令')}</span>
           <CopyableCode
@@ -355,6 +402,10 @@ function Workspace() {
   const invitation = location.pathname === '/invite' ? location.hash.slice(1) : undefined
   const session = useResource<Session>('/cloud/session')
   const [error, setError] = useState<Error>()
+  const login =
+    session?.data && !session.data.account ? (
+      <Login registration={session.data.registration} invitation={invitation} />
+    ) : undefined
   async function logout() {
     try {
       await api('/cloud/logout', send({}))
@@ -385,30 +436,39 @@ function Workspace() {
         {error && <Feedback error={error} />}
         {!session?.data ? (
           <Feedback error={session?.error} />
-        ) : !session.data.account ? (
-          <Login registration={session.data.registration} invitation={invitation} />
         ) : (
           <Routes>
-            <Route path="/" element={<Projects />} />
+            <Route path="/projects/:projectId" element={<ProjectPage login={login} />} />
             <Route
-              path="/invite"
-              element={<AcceptInvite token={invitation ?? ''} email={session.data.account.email} />}
+              path="/projects/:projectId/endpoints/:operationId"
+              element={<ProjectPage login={login} />}
             />
-            <Route path="/projects/:projectId/members" element={<Members />} />
-            <Route path="/login" element={<Navigate to="/" replace />} />
-            <Route path="/projects/:projectId/history" element={<RevisionHistory />} />
-            <Route path="/projects/:projectId/revisions/:revision" element={<ProjectPage />} />
-            <Route
-              path="/projects/:projectId/revisions/:revision/endpoints/:operationId"
-              element={<ProjectPage />}
-            />
-            <Route
-              path="/projects/:projectId/revisions/:revision/components"
-              element={<ProjectPage />}
-            />
-            <Route path="/projects/:projectId" element={<ProjectPage />} />
-            <Route path="/projects/:projectId/endpoints/:operationId" element={<ProjectPage />} />
-            <Route path="/projects/:projectId/components" element={<ProjectPage />} />
+            <Route path="/projects/:projectId/components" element={<ProjectPage login={login} />} />
+            {session.data.account ? (
+              <>
+                <Route path="/" element={<Projects />} />
+                <Route
+                  path="/invite"
+                  element={
+                    <AcceptInvite token={invitation ?? ''} email={session.data.account.email} />
+                  }
+                />
+                <Route path="/projects/:projectId/members" element={<Members />} />
+                <Route path="/login" element={<Navigate to="/" replace />} />
+                <Route path="/projects/:projectId/history" element={<RevisionHistory />} />
+                <Route path="/projects/:projectId/revisions/:revision" element={<ProjectPage />} />
+                <Route
+                  path="/projects/:projectId/revisions/:revision/endpoints/:operationId"
+                  element={<ProjectPage />}
+                />
+                <Route
+                  path="/projects/:projectId/revisions/:revision/components"
+                  element={<ProjectPage />}
+                />
+              </>
+            ) : (
+              <Route path="*" element={login} />
+            )}
           </Routes>
         )}
       </main>

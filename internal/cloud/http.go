@@ -110,6 +110,8 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.GET("/api/cloud/projects", s.projects)
 	e.POST("/api/cloud/projects", s.projects)
 	e.GET("/api/cloud/projects/:id", s.project)
+	e.PATCH("/api/cloud/projects/:id/visibility", s.changeVisibility)
+	e.GET("/api/cloud/projects/:id/raw/*", s.rawFile)
 	e.GET("/api/cloud/projects/:id/document", s.document)
 	e.GET("/api/cloud/projects/:id/source", s.source)
 	e.GET("/api/cloud/projects/:id/revisions", s.revisions)
@@ -203,20 +205,25 @@ func (s *service) projects(c *echo.Context) error {
 		}
 		return c.JSON(200, items)
 	}
-	var input struct{ Name string }
+	var input struct{ Name, Visibility string }
 	if err := decode(c, &input, 2048); err != nil {
 		return err
 	}
-	p, err := s.store.create(ctx, a.ID, input.Name)
+	p, err := s.store.create(ctx, a.ID, input.Name, input.Visibility)
 	if err != nil {
 		return err
 	}
 	return c.JSON(201, p)
 }
 func (s *service) access(c *echo.Context) (account, projectInfo, error) {
+	return s.projectAccess(c, false)
+}
+
+func (s *service) projectAccess(c *echo.Context, allowGuest bool) (account, projectInfo, error) {
 	ctx := c.Request().Context()
 	a, err := s.store.identity(ctx, tokenFor(c))
-	if err != nil {
+	guest := allowGuest && errors.Is(err, errLogin) && c.Request().Header.Get("Authorization") == ""
+	if err != nil && !guest {
 		return a, projectInfo{}, err
 	}
 	id := c.Param("id")
@@ -224,15 +231,36 @@ func (s *service) access(c *echo.Context) (account, projectInfo, error) {
 		return a, projectInfo{}, errDenied
 	}
 	p, err := s.store.project(ctx, a.ID, id)
+	if guest && errors.Is(err, errDenied) {
+		err = errLogin
+	}
 	return a, p, err
 }
 func (s *service) project(c *echo.Context) error {
-	_, p, err := s.access(c)
+	_, p, err := s.projectAccess(c, true)
 	if err != nil {
 		return err
 	}
 	return c.JSON(200, p)
 }
+func (s *service) changeVisibility(c *echo.Context) error {
+	who, p, err := s.access(c)
+	if err != nil {
+		return err
+	}
+	if !p.CanManage {
+		return fail(403, "需要项目管理权限", nil)
+	}
+	var input struct{ Visibility string }
+	if err := decode(c, &input, 2048); err != nil {
+		return err
+	}
+	if err := s.store.setVisibility(c.Request().Context(), who.ID, p.ID, input.Visibility); err != nil {
+		return err
+	}
+	return c.JSON(200, map[string]string{"visibility": input.Visibility})
+}
+
 func (s *service) document(c *echo.Context) error {
 	p, err := s.documentProject(c)
 	if err != nil {

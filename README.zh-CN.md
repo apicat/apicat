@@ -126,9 +126,9 @@ cp -r skills/apicat-spec .claude/skills/
 
 如果你明确指定文档存放在当前项目内的某个目录，skill 会配套创建或更新 `.apicat/setting.json`，让它指向该目录，除非你明确要求不保存这项配置。未指定目录时优先遵循已有配置；使用 apicat 默认目录时，无需为了补全配置而创建 setting 文件。
 
-## 私有文档 Cloud
+## Cloud 文档托管
 
-`apicat-server` 在浏览器提供只读文档。第一版支持个人工作区、网页注册与登录、创建私有项目、CLI 绑定和发布。运行需要 PostgreSQL 数据库和已创建的私有 S3 兼容 bucket。
+`apicat-server` 在浏览器提供只读文档。可以在个人工作区创建项目，通过 CLI 发布，再分享项目或接口链接。运行需要 PostgreSQL 数据库和已创建的私有 S3 兼容 bucket。
 
 | 服务端环境变量 | 用途 |
 |---|---|
@@ -147,6 +147,12 @@ apicat-cli publish
 ```
 
 `publish [spec-directory]` 收集入口和相对引用的 YAML/JSON 文档，上限为 512 个文件、源文件合计 8 MiB。两端均校验，发布成功后在项目页刷新查看。绑定保存在项目级 `.apicat/setting.json`，登录和修订信息保存在用户目录的 `.apicat/cloud/`。密码可用 `login <服务地址> <邮箱> --password-stdin` 从标准输入读取。远端实例使用 HTTPS。
+
+### 公开和私有项目
+
+新建项目默认私有，已有项目升级后也保持私有。项目负责人可以在创建时选择「公开项目」，也可以在项目页点「设为公开」或「设为私有」。公开后，任何拿到项目链接的人都能免登录浏览最新版的接口和 Schema。只有项目成员能看版本历史。
+
+把项目页的「原始 OpenAPI 文档」链接交给 Agent，即可直接读取最新版和相对 `$ref` 引用的文件。固定入口是 `/api/cloud/projects/<项目ID>/raw/openapi`，发布新版后仍使用同一地址。切回私有后，这些链接的后续请求立即按私有项目权限校验。使用 `apicat-cli read` 仍需要先登录对应实例。
 
 ### 拉取和合并文档
 
@@ -186,8 +192,8 @@ apicat-cli read orders createOrder
 
 ## 路线图
 
-- **团队协作** — 团队工作区、公开项目
-- **Agent 原生访问** — 原始 spec 端点、API 发现与搜索、MCP Server（原生对接 Claude Code / Cursor 等）
+- **团队协作** — 团队工作区和项目分组
+- **Agent 原生访问** — API 发现与搜索、MCP Server（原生对接 Claude Code / Cursor 等）
 
 ## 关于 v3 重写
 

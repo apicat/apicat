@@ -17,14 +17,15 @@ func positiveRevision(raw string) (int64, error) {
 
 // Select both metadata and object key from the requested revision.
 func (s *service) documentProject(c *echo.Context) (projectInfo, error) {
-	who, p, err := s.access(c)
+	pinned := c.QueryParams().Has("revision")
+	who, p, err := s.projectAccess(c, !pinned)
 	if err != nil {
 		return p, err
 	}
 	if p.Revision == 0 {
 		return p, fail(404, "项目尚未发布文档", nil)
 	}
-	if c.QueryParams().Has("revision") {
+	if pinned {
 		n, err := positiveRevision(c.QueryParam("revision"))
 		if err != nil {
 			return p, err
