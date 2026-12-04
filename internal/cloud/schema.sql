@@ -55,3 +55,6 @@ CREATE TABLE IF NOT EXISTS cloud_invitations (
     accepted_at timestamptz,
     UNIQUE (project_id, email)
 );
+
+ALTER TABLE cloud_revisions ADD COLUMN IF NOT EXISTS restored_from bigint
+    CHECK (restored_from > 0 AND restored_from < revision);

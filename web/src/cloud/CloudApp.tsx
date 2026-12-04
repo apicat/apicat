@@ -10,8 +10,10 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom'
-import { BookOpen, ChevronRight, LockKeyhole, Plus, Search } from 'lucide-react'
+import { BookOpen, ChevronRight, History, LockKeyhole, Plus, Search } from 'lucide-react'
 import { Feedback, useResource } from './resources'
+import { RevisionHistory } from './RevisionHistory'
+import { documentPath } from '@/lib/utils'
 import { Members, AcceptInvite } from './Members'
 import { Brand } from '@/components/brand'
 import { LanguageSwitcher } from '@/components/language-switcher'
@@ -29,6 +31,7 @@ type Project = {
   id: string
   name: string
   revision: number
+  canReadHistory: boolean
   canManage: boolean
   canPublish: boolean
   publishedAt?: string
@@ -159,11 +162,15 @@ function Projects() {
 }
 function Reader({ project }: { project: Project }) {
   const { t, locale } = useI18n()
-  const { operationId } = useParams()
+  const { operationId, revision } = useParams()
+  const base = documentPath(project.id, revision)
   const [query, setQuery] = useState('')
   const [params] = useSearchParams()
   const response = useResource<{ document: APIDoc; project: Project }>(
-    '/cloud/projects/' + project.id + '/document',
+    '/cloud/projects/' +
+      project.id +
+      '/document' +
+      (revision ? '?revision=' + encodeURIComponent(revision) : ''),
   )
   if (!response?.data) return <Feedback error={response?.error} />
   const { document: doc, project: published } = response.data
@@ -180,8 +187,8 @@ function Reader({ project }: { project: Project }) {
         <div className="flex items-center gap-2">
           <Search size={16} />
           <Input
-            aria-label={t('搜索接口')}
-            placeholder={t('搜索接口')}
+            aria-label={t('搜索接口和组件')}
+            placeholder={t('搜索接口和组件')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -197,7 +204,7 @@ function Reader({ project }: { project: Project }) {
             .map((ep) => (
               <Link
                 key={ep.RouteID}
-                to={'/projects/' + project.id + '/endpoints/' + ep.RouteID}
+                to={base + '/endpoints/' + ep.RouteID}
                 aria-current={selected === ep ? 'page' : undefined}
                 className="flex items-start gap-2 rounded-md p-2 text-sm hover:bg-hover aria-[current=page]:bg-hover"
               >
@@ -206,6 +213,26 @@ function Reader({ project }: { project: Project }) {
               </Link>
             ))}
         </nav>
+        {schemas.length > 0 && (
+          <details open={query || schemaName ? true : undefined} className="border-t pt-3 text-sm">
+            <summary className="cursor-pointer font-medium">{t('公共组件')}</summary>
+            <ul className="mt-2 max-h-56 overflow-auto">
+              {schemas
+                .filter((s) => s.Name.toLowerCase().includes(query.toLowerCase()))
+                .map((s) => (
+                  <li key={s.Name}>
+                    <Link
+                      className="block break-all rounded-md p-2 hover:bg-hover aria-[current=page]:bg-hover"
+                      aria-current={!operationId && schemaName === s.Name ? 'page' : undefined}
+                      to={base + '/components?type=schemas&name=' + encodeURIComponent(s.Name)}
+                    >
+                      {s.Name}
+                    </Link>
+                  </li>
+                ))}
+            </ul>
+          </details>
+        )}
       </aside>
       <AvailableSchemas.Provider value={new Set(schemas.map((s) => s.Name))}>
         <article className="min-w-0 space-y-5">
@@ -234,9 +261,11 @@ function Reader({ project }: { project: Project }) {
               <div className="flex flex-wrap items-center gap-2">
                 <BookOpen size={20} />
                 <h2 className="text-xl font-semibold">{doc.Title}</h2>
-                <Badge variant="outline">
-                  {t('第 {revision} 版', { revision: published.revision })}
-                </Badge>
+                {!revision && (
+                  <Badge variant="outline">
+                    {t('第 {revision} 版', { revision: published.revision })}
+                  </Badge>
+                )}
               </div>
               {published.publishedAt && (
                 <time className="text-sm text-muted-foreground">
@@ -253,7 +282,7 @@ function Reader({ project }: { project: Project }) {
   )
 }
 function ProjectPage() {
-  const { projectId, operationId } = useParams()
+  const { projectId, operationId, revision } = useParams()
   const { t } = useI18n()
   const { key } = useLocation()
   const details = useResource<Project>('/cloud/projects/' + projectId, key)
@@ -262,20 +291,35 @@ function ProjectPage() {
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Link to={'/projects/' + project.id}>
+        <Link to={documentPath(project.id, revision)}>
           <h1 className="text-2xl font-semibold">{project.name}</h1>
         </Link>
         <Badge variant="outline">
           <LockKeyhole size={12} />
           {t('私有项目')}
         </Badge>
-        {project.canManage && (
-          <Link className="ml-auto text-sm underline" to={'/projects/' + project.id + '/members'}>
+        {revision && <Badge variant="secondary">{t('第 {revision} 版', { revision })}</Badge>}
+        {project.canReadHistory && (
+          <Link
+            className="ml-auto inline-flex items-center gap-1.5 text-sm underline"
+            to={'/projects/' + project.id + '/history'}
+          >
+            <History size={15} />
+            {t('版本历史')}
+          </Link>
+        )}
+        {revision && (
+          <Link className="text-sm underline" to={'/projects/' + project.id}>
+            {t('查看最新版')}
+          </Link>
+        )}
+        {project.canManage && !revision && (
+          <Link className="text-sm underline" to={'/projects/' + project.id + '/members'}>
             {t('管理成员')}
           </Link>
         )}
       </div>
-      {!operationId && (
+      {!operationId && !revision && (
         <div className="space-y-1 rounded-lg border bg-card p-4 text-sm">
           <p className="font-medium">{t('绑定本地项目')}</p>
           <CopyableCode
@@ -283,7 +327,7 @@ function ProjectPage() {
           />
         </div>
       )}
-      {project.revision > 0 && (
+      {project.revision > 0 && !revision && (
         <div className="space-y-1 text-sm">
           <span className="mr-2 text-muted-foreground">{t('给 Agent 的读取命令')}</span>
           <CopyableCode
@@ -352,6 +396,16 @@ function Workspace() {
             />
             <Route path="/projects/:projectId/members" element={<Members />} />
             <Route path="/login" element={<Navigate to="/" replace />} />
+            <Route path="/projects/:projectId/history" element={<RevisionHistory />} />
+            <Route path="/projects/:projectId/revisions/:revision" element={<ProjectPage />} />
+            <Route
+              path="/projects/:projectId/revisions/:revision/endpoints/:operationId"
+              element={<ProjectPage />}
+            />
+            <Route
+              path="/projects/:projectId/revisions/:revision/components"
+              element={<ProjectPage />}
+            />
             <Route path="/projects/:projectId" element={<ProjectPage />} />
             <Route path="/projects/:projectId/endpoints/:operationId" element={<ProjectPage />} />
             <Route path="/projects/:projectId/components" element={<ProjectPage />} />

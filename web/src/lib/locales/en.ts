@@ -1,4 +1,19 @@
 export const en = {
+  版本历史: 'Version history',
+  最新版: 'Latest',
+  查看最新版: 'View latest',
+  '恢复自第 {revision} 版': 'Restored from revision {revision}',
+  恢复此版: 'Restore',
+  '恢复第 {revision} 版': 'Restore revision {revision}',
+  确认恢复: 'Confirm restore',
+  '当前为第 {current} 版。确认后会以第 {revision} 版的内容发布第 {next} 版。':
+    'The current revision is {current}. Confirm to publish the contents of revision {revision} as revision {next}.',
+  '已恢复并生成第 {revision} 版': 'Restored as revision {revision}',
+  '版本已变更，请核对最新记录后再确认恢复':
+    'The current revision changed. Review the updated history before confirming again.',
+  更早的版本: 'Older revisions',
+  没有更早的版本: 'No earlier revisions',
+  最新记录: 'Newest revisions',
   该用户已是项目成员: 'This user is already a project member',
   需要项目管理权限: 'Project owner access is required',
   '邀请无效、已过期或与当前邮箱不符':

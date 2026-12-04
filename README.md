@@ -179,9 +179,15 @@ apicat-cli read orders createOrder
 
 Dependency aliases live in the project's `.apicat/setting.json` under `dependencies` and can be shared through Git. A frontend project can have dependencies without a publish target. Each user signs in to the corresponding instance. The CLI reads online and prints JSON. Use a `routeId` from the endpoint list to get the original operation, inherited parameters and referenced definitions, or copy the `apicat-cli read <endpoint-url>` command from the web UI. Reference keys are relative to the snapshot root. Nested references resolve relative to the file containing their definition. Use `read self` for the bound project. Publishing always targets the bound project.
 
+### Revision history and restore
+
+Open **Version history** on the project page to see revisions, authors and publication times, newest first. Select a revision to browse its endpoints and schemas. Navigation and shareable URLs in a historical document stay on that revision. Read-only members can also browse history.
+
+Members with publish access can choose **Restore** on an earlier revision. For example, restoring revision 5 when revision 8 is current publishes revision 9, marked “Restored from revision 5”. All earlier revisions remain available. If someone publishes while the confirmation is open, review the refreshed history and confirm again. After a restore, the project page, `apicat-cli read` and the next `apicat-cli pull` all use the new revision.
+
 ## Roadmap
 
-- **Collaboration** — team workspaces, public projects, revision history and rollback
+- **Collaboration** — team workspaces and public projects
 - **Agent-native access** — raw spec endpoints, API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite

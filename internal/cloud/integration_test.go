@@ -190,7 +190,7 @@ func TestPrivatePublication(t *testing.T) {
 	// Competing commits based on revision one can only create one revision two.
 	results := make(chan error, 2)
 	for range 2 {
-		go func() { _, err := store.commit(ctx, owner.ID, p.ID, gotProject.key, 1); results <- err }()
+		go func() { _, err := store.commit(ctx, owner.ID, p.ID, gotProject.key, 1, nil); results <- err }()
 	}
 	successes, conflicts := 0, 0
 	for range 2 {
@@ -220,5 +220,6 @@ func TestPrivatePublication(t *testing.T) {
 		body, _ := io.ReadAll(w.Result().Body)
 		t.Fatalf("cross-site write: %d %s", w.Code, body)
 	}
+	testRevisionHistory(t, store, objects, request, owner, reader, author, viewer, outsider)
 	t.Run("CLI pull collaboration", func(t *testing.T) { testPullCollaboration(t, handler, store, owner, reader) })
 }

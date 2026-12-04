@@ -8,7 +8,7 @@ import { ChevronDown, ChevronRight, Copy, Check, FileCode2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CopyableCode } from '@/components/copyable-code'
-import { cn } from '@/lib/utils'
+import { cn, documentPath } from '@/lib/utils'
 import type { Schema, Parameter, Media, RequestBody, Endpoint } from '@/lib/types'
 
 export function Markdown({ children }: { children?: string }) {
@@ -119,7 +119,7 @@ export function Empty({
 }
 export const AvailableSchemas = createContext<ReadonlySet<string> | null>(null)
 function TypeLabel({ schema }: { schema: Partial<Schema> }) {
-  const { projectId } = useParams()
+  const { projectId, revision } = useParams()
   const available = useContext(AvailableSchemas)
   const { t } = useI18n()
   return (
@@ -133,7 +133,7 @@ function TypeLabel({ schema }: { schema: Partial<Schema> }) {
       {schema.IsRef && (!available || available.has(schema.RefName || '')) && (
         <Link
           className="block max-w-44 truncate text-xs text-info underline"
-          to={`${projectId ? '/projects/' + projectId : ''}/components?type=schemas&name=${encodeURIComponent(schema.RefName || '')}`}
+          to={`${documentPath(projectId, revision)}/components?type=schemas&name=${encodeURIComponent(schema.RefName || '')}`}
         >
           {schema.RefName}
         </Link>

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BodyDoc, Markdown, Parameters, SchemaTree } from './docs'
 import type { Parameter, Schema } from '@/lib/types'
 const schema = (data: Partial<Schema>) =>
@@ -33,6 +33,21 @@ describe('document rendering', () => {
     expect(html).toContain('查询参数')
     expect(html).not.toContain('>BODY</span>')
     expect(renderToStaticMarkup(<Parameters parameters={null} />)).toBe('')
+  })
+  it('keeps schema references within the selected Cloud revision', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/projects/orders/revisions/5/endpoints/list']}>
+        <Routes>
+          <Route
+            path="/projects/:projectId/revisions/:revision/endpoints/:operationId"
+            element={<SchemaTree schema={schema({ IsRef: true, RefName: 'Line Item' })} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(html).toContain(
+      '/projects/orders/revisions/5/components?type=schemas&amp;name=Line%20Item',
+    )
   })
   it('identifies the request body while preserving its format, required flag and schema', () => {
     const html = renderToStaticMarkup(

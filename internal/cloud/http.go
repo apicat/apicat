@@ -112,6 +112,8 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.GET("/api/cloud/projects/:id", s.project)
 	e.GET("/api/cloud/projects/:id/document", s.document)
 	e.GET("/api/cloud/projects/:id/source", s.source)
+	e.GET("/api/cloud/projects/:id/revisions", s.revisions)
+	e.POST("/api/cloud/projects/:id/revisions/:revision/restore", s.restore)
 	e.POST("/api/cloud/projects/:id/publish", s.publish)
 	e.GET("/api/cloud/projects/:id/members", s.members)
 	e.PATCH("/api/cloud/projects/:id/members/:user", s.changeMember)
@@ -123,7 +125,8 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.GET("/api/cloud/projects/:id/operations", s.readOperations)
 	e.GET("/api/cloud/projects/:id/operations/:route", s.readOperations)
 	e.GET("/assets/*", echo.WrapHandler(http.FileServer(http.FS(assets))))
-	for _, route := range []string{"/", "/login", "/invite", "/projects/:id/members", "/projects/:id", "/projects/:id/endpoints/:operationId", "/projects/:id/components"} {
+	for _, route := range []string{"/", "/login", "/invite", "/projects/:id/members", "/projects/:id", "/projects/:id/endpoints/:operationId", "/projects/:id/components",
+		"/projects/:id/history", "/projects/:id/revisions/:revision", "/projects/:id/revisions/:revision/endpoints/:operationId", "/projects/:id/revisions/:revision/components"} {
 		e.GET(route, func(c *echo.Context) error { return c.HTMLBlob(200, index) })
 	}
 	return http.NewCrossOriginProtection().Handler(e), nil
@@ -231,12 +234,9 @@ func (s *service) project(c *echo.Context) error {
 	return c.JSON(200, p)
 }
 func (s *service) document(c *echo.Context) error {
-	_, p, err := s.access(c)
+	p, err := s.documentProject(c)
 	if err != nil {
 		return err
-	}
-	if p.Revision == 0 {
-		return fail(404, "项目尚未发布文档", nil)
 	}
 	data, err := s.objects.get(c.Request().Context(), p.key)
 	if err != nil {

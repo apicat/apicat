@@ -52,6 +52,7 @@ type projectInfo struct {
 	ID                  string     `json:"id"`
 	Name                string     `json:"name"`
 	Revision            int64      `json:"revision"`
+	CanReadHistory      bool       `json:"canReadHistory"`
 	CanManage           bool       `json:"canManage"`
 	CanPublish          bool       `json:"canPublish"`
 	PublishedAt         *time.Time `json:"publishedAt,omitempty"`
@@ -144,7 +145,7 @@ func (s *Store) identity(ctx context.Context, token string) (account, error) {
 	return a, err
 }
 func (s *Store) create(ctx context.Context, user, name string) (projectInfo, error) {
-	p := projectInfo{Name: strings.TrimSpace(name), CanPublish: true, CanManage: true}
+	p := projectInfo{Name: strings.TrimSpace(name), CanPublish: true, CanManage: true, CanReadHistory: true}
 	if p.Name == "" || len(p.Name) > 180 {
 		return p, errInvalid
 	}
@@ -159,7 +160,7 @@ func (s *Store) create(ctx context.Context, user, name string) (projectInfo, err
 	return p, err
 }
 
-const visibleProjects = `SELECT p.id,p.name,p.revision,p.owner_id=$1,coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1,false)
+const visibleProjects = `SELECT p.id,p.name,p.revision,m.user_id IS NOT NULL,p.owner_id=$1,coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1 AND r.restored_from IS NULL,false)
  FROM cloud_projects p JOIN cloud_workspaces w ON p.workspace_id=w.id
  LEFT JOIN cloud_members m ON m.project_id=p.id AND m.user_id=$1
  LEFT JOIN cloud_revisions r ON r.project_id=p.id AND r.revision=p.revision
@@ -167,7 +168,7 @@ const visibleProjects = `SELECT p.id,p.name,p.revision,p.owner_id=$1,coalesce(m.
 
 func scanProject(row pgx.Row) (projectInfo, error) {
 	var p projectInfo
-	err := row.Scan(&p.ID, &p.Name, &p.Revision, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
+	err := row.Scan(&p.ID, &p.Name, &p.Revision, &p.CanReadHistory, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
 	return p, err
 }
 func (s *Store) list(ctx context.Context, user string) ([]projectInfo, error) {
@@ -193,18 +194,7 @@ func (s *Store) project(ctx context.Context, user, id string) (projectInfo, erro
 	}
 	return p, err
 }
-func (s *Store) memberRevision(ctx context.Context, user, project string, revision int64) (string, error) {
-	var key string
-	err := s.pool.QueryRow(ctx, `SELECT r.object_key FROM cloud_revisions r
- JOIN cloud_members m ON m.project_id=r.project_id
- WHERE m.user_id=$1 AND r.project_id=$2 AND r.revision=$3`, user, project, revision).Scan(&key)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", errDenied
-	}
-	return key, err
-}
-
-func (s *Store) commit(ctx context.Context, user, id, key string, base int64) (publicationResult, error) {
+func (s *Store) commit(ctx context.Context, user, id, key string, base int64, restoredFrom *int64) (publicationResult, error) {
 	var result publicationResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `UPDATE cloud_projects p SET revision=revision+1
@@ -216,7 +206,7 @@ func (s *Store) commit(ctx context.Context, user, id, key string, base int64) (p
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, "INSERT INTO cloud_revisions(project_id,revision,author_id,object_key) VALUES($1,$2,$3,$4) RETURNING published_at", id, result.Revision, user, key).Scan(&result.PublishedAt)
+		return tx.QueryRow(ctx, "INSERT INTO cloud_revisions(project_id,revision,author_id,object_key,restored_from) VALUES($1,$2,$3,$4,$5) RETURNING published_at", id, result.Revision, user, key, restoredFrom).Scan(&result.PublishedAt)
 	})
 	return result, err
 }

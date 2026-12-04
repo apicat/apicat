@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -158,6 +159,31 @@ components:
 	}
 	if out := run(b, "", "publish", specDir); !strings.Contains(out, "revision 9") {
 		t.Fatal(out)
+	}
+	token, err := store.login(ctx, member.Email, "integration-test-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/api/cloud/projects/"+p.ID+"/revisions/4/restore", strings.NewReader(`{"base":9}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("restore revision 4: %s", resp.Status)
+	}
+	var catalog struct{ Revision int64 }
+	if err := json.Unmarshal([]byte(run(b, "", "read", "self")), &catalog); err != nil || catalog.Revision != 10 {
+		t.Fatalf("CLI read after restore: revision %d, %v", catalog.Revision, err)
+	}
+	if out := run(b, "", "pull", specDir); !strings.Contains(out, "revision 10") || read(b, "openapi.yaml") != original || read(b, "models/item.yaml") != "type: string\n" {
+		t.Fatalf("pull after restoring revision 4: %s", out)
 	}
 	if err := store.removeMember(ctx, p.ID, member.ID); err != nil {
 		t.Fatal(err)
