@@ -22,7 +22,15 @@ func TestCreateUsesSelectedLoginAndProtectsExistingBinding(t *testing.T) {
 	const id = "d4eda215-e893-481b-b86d-612828053ba4"
 	var creations atomic.Int32
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.URL.Path != "/api/cloud/projects" || r.Header.Get("Authorization") != "Bearer saved-token" {
+		if r.Header.Get("Authorization") != "Bearer saved-token" {
+			http.Error(w, "missing login", 401)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/api/cloud/teams" {
+			w.Write([]byte("[]"))
+			return
+		}
+		if r.Method != "POST" || r.URL.Path != "/api/cloud/projects" {
 			http.Error(w, "wrong request", 400)
 			return
 		}
@@ -101,7 +109,7 @@ func TestCreateDoesNotBindOnInvalidCloudResponse(t *testing.T) {
 	if err := project.WriteJSON(file, session{"owner@example.test", "saved-token"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(t.Context(), []string{"create", "Orders", "--server", s.URL}); err == nil || !strings.Contains(err.Error(), "invalid project ID") {
+	if err := Run(t.Context(), []string{"create", "Orders", "--server", s.URL, "--personal"}); err == nil || !strings.Contains(err.Error(), "invalid project ID") {
 		t.Fatalf("bad response: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(".apicat", "setting.json")); !errors.Is(err, os.ErrNotExist) {

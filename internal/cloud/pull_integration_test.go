@@ -75,13 +75,19 @@ components:
 `
 	write(a, "models/item.yaml", "type: string\n")
 	write(a, "openapi.yaml", doc)
-	run(a, "", "create", "Pull collaboration", "--publish", specDir)
+	team, err := store.createTeam(ctx, owner.ID, "CLI Commerce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(a, "multiple workspaces available", "create", "Pull collaboration", "--publish", specDir)
+	run(b, "404", "create", "Unauthorized team project", "--team", team.ID)
+	run(a, "", "create", "Pull collaboration", "--team", team.Name, "--publish", specDir)
 	bound, err := project.ReadBinding(a.dir)
 	if err != nil || bound == nil || bound.Server != server.URL {
 		t.Fatalf("created binding: %v %v", bound, err)
 	}
 	p, err := store.project(ctx, owner.ID, bound.ID)
-	if err != nil || p.Revision != 1 || p.Visibility != "private" || !p.CanManage {
+	if err != nil || p.Revision != 1 || p.Visibility != "private" || !p.CanManage || p.TeamID == nil || *p.TeamID != team.ID {
 		t.Fatalf("first publication: %+v %v", p, err)
 	}
 	run(a, "already bound", "create", "Already bound")
@@ -217,13 +223,13 @@ components:
 		t.Fatal(err)
 	}
 	write(retry, "openapi.yaml", "invalid: [")
-	run(retry, "retry with apicat-cli publish", "create", "First publication recovery", "--server", server.URL, "--publish")
+	run(retry, "retry with apicat-cli publish", "create", "First publication recovery", "--server", server.URL, "--personal", "--publish")
 	target, err := project.ReadBinding(retry.dir)
 	if err != nil || target == nil {
 		t.Fatalf("missing recovery binding: %v, %v", target, err)
 	}
 	current, err := store.project(ctx, owner.ID, target.ID)
-	if err != nil || current.Revision != 0 {
+	if err != nil || current.Revision != 0 || current.TeamID != nil {
 		t.Fatalf("after failed publication: %+v %v", current, err)
 	}
 	write(retry, "openapi.yaml", doc)

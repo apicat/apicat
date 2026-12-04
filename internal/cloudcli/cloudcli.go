@@ -30,10 +30,11 @@ type client struct {
 }
 
 type cloudError struct {
-	code    int
-	status  string
-	Message string `json:"error"`
-	Values  struct {
+	code       int
+	status     string
+	Message    string `json:"error"`
+	MessageKey string `json:"messageKey"`
+	Values     struct {
 		CurrentRevision int64 `json:"currentRevision"`
 	} `json:"values"`
 }

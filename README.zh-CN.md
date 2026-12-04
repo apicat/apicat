@@ -128,7 +128,7 @@ cp -r skills/apicat-spec .claude/skills/
 
 ## Cloud 文档托管
 
-`apicat-server` 在浏览器提供只读文档。可以在个人工作区创建项目，通过 CLI 发布，再分享项目或接口链接。运行需要 PostgreSQL 数据库和已创建的私有 S3 兼容 bucket。
+`apicat-server` 在浏览器提供只读文档。可以在个人工作区或团队中创建项目，通过 CLI 发布，再分享项目或接口链接。运行需要 PostgreSQL 数据库和已创建的私有 S3 兼容 bucket。
 
 | 服务端环境变量 | 用途 |
 |---|---|
@@ -146,7 +146,7 @@ apicat-cli bind http://127.0.0.1:20318/projects/<项目ID>
 apicat-cli publish
 ```
 
-也可以在 CLI 登录后直接创建并绑定个人工作区的私有项目。下面的命令会把本地配置的文档发布为第 1 版。
+也可以在 CLI 登录后直接创建并绑定私有项目。只有个人工作区时自动使用个人工作区；如果还加入了团队，终端会列出工作区供选择。下面的命令会把本地配置的文档发布为第 1 版。
 
 ```bash
 apicat-cli create orders --publish
@@ -183,7 +183,13 @@ apicat-cli publish
 
 团队成员可以在团队页创建项目，并成为该项目的负责人。普通成员能浏览团队的公开项目，访问其他私有项目需要单独的项目邀请，加入项目时默认只读。团队负责人还能在「团队其他项目」查看未参与项目的最新版；版本历史和发布仍按项目成员权限控制。
 
-「我的项目」页面和 `apicat-cli create` 在个人工作区创建项目。在团队页创建项目后，可使用项目页的 `apicat-cli bind` 命令绑定并发布。
+在本地项目根目录运行以下命令，可以直接在指定团队创建并绑定项目，随后发布第 1 版。
+
+```bash
+apicat-cli create orders --team "Commerce" --publish
+```
+
+`--team` 接受完整团队名称或 ID。名称区分大小写，遇到重名时 CLI 会列出候选 ID。团队页地址 `/teams/<团队ID>` 也包含 ID。用 `--personal` 可以直接指定个人工作区。脚本遇到多个工作区时必须显式指定其中一个。已有云端项目可继续用项目页的 `apicat-cli bind` 命令绑定。
 
 ### 成员与依赖文档
 
@@ -208,7 +214,7 @@ apicat-cli read orders createOrder
 
 ## 路线图
 
-- **团队协作** — 团队项目移交和 CLI 工作区选择
+- **团队协作** — 团队项目负责人移交
 - **Agent 原生访问** — API 发现与搜索、MCP Server（原生对接 Claude Code / Cursor 等）
 
 ## 关于 v3 重写

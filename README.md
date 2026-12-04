@@ -128,7 +128,7 @@ If you explicitly choose a spec directory inside your project, the skill also cr
 
 ## Cloud documentation hosting
 
-`apicat-server` serves read-only documentation. Create a project in your personal workspace, publish from the CLI and share project or endpoint links. Supply a PostgreSQL database and an existing private S3-compatible bucket.
+`apicat-server` serves read-only documentation. Create a project in your personal workspace or a team, publish from the CLI and share project or endpoint links. Supply a PostgreSQL database and an existing private S3-compatible bucket.
 
 | Server environment variable | Purpose |
 |---|---|
@@ -146,7 +146,7 @@ apicat-cli bind http://127.0.0.1:20318/projects/<project-id>
 apicat-cli publish
 ```
 
-After signing in with the CLI, you can also create and bind a private project in your personal workspace. To publish the configured local spec as revision 1, run:
+After signing in with the CLI, you can create and bind a private project. The CLI uses your personal workspace automatically when it is your only option. If you also belong to a team, the terminal prompts for a workspace. Run the following command to publish the configured local spec as revision 1.
 
 ```bash
 apicat-cli create orders --publish
@@ -184,7 +184,13 @@ Open **My teams** after signing in to create a team. On the team page, open **Ma
 
 Members can create projects on the team page and become the owners of those projects. Team members can browse public team projects. Access to another member’s private project requires a separate project invitation, which grants read access by default. Team owners can read the latest documentation for projects they do not belong to under **Other team projects**. Revision history and publishing follow project membership and publishing permissions.
 
-The **My projects** page and `apicat-cli create` create projects in your personal workspace. To publish to a team project, create it on the team page and use the `apicat-cli bind` command shown on its project page.
+Run this command from the local project root to create a project in a specific team, bind it and publish revision 1.
+
+```bash
+apicat-cli create orders --team "Commerce" --publish
+```
+
+`--team` accepts an exact, case-sensitive team name or a team ID. If a name matches multiple teams, the CLI lists their IDs. The team page URL also contains the ID at `/teams/<team-id>`. Use `--personal` to select your personal workspace explicitly. Non-interactive scripts with multiple workspaces must specify one. For an existing Cloud project, use the `apicat-cli bind` command on its project page.
 
 ### Members and dependency documentation
 
@@ -209,7 +215,7 @@ Members with publish access can choose **Restore** on an earlier revision. For e
 
 ## Roadmap
 
-- **Collaboration** — team project transfers and CLI workspace selection
+- **Collaboration** — team project ownership transfers
 - **Agent-native access** — API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite

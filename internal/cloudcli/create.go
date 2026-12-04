@@ -13,7 +13,7 @@ import (
 	"github.com/apicat/apicat/v3/internal/project"
 )
 
-const createUsage = "usage: apicat-cli create <name> [--server <url>] [--publish [spec-directory]]"
+const createUsage = "usage: apicat-cli create <name> [--server <url>] [--team <name-or-id> | --personal] [--publish [spec-directory]]"
 
 func create(ctx context.Context, args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
@@ -33,6 +33,15 @@ func create(ctx context.Context, args []string) error {
 		server = value
 		return nil
 	})
+	var team string
+	flags.Func("team", "team name or ID", func(value string) error {
+		team = strings.TrimSpace(value)
+		if team == "" {
+			return errors.New("expected a team name or ID")
+		}
+		return nil
+	})
+	personal := flags.Bool("personal", false, "use the personal workspace")
 	firstPublish := flags.Bool("publish", false, "publish after binding")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -40,6 +49,9 @@ func create(ctx context.Context, args []string) error {
 			return nil
 		}
 		return fmt.Errorf("%w\n%s", err, createUsage)
+	}
+	if team != "" && *personal {
+		return errors.New("--team and --personal cannot be used together")
 	}
 	if flags.NArg() > 1 || flags.NArg() > 0 && (!*firstPublish || flags.Arg(0) == "") {
 		return errors.New(createUsage)
@@ -49,8 +61,24 @@ func create(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Check before discovery, then reserve the binding only for the actual creation.
+	current, err := project.ReadBinding(cwd)
+	if err != nil {
+		return err
+	}
+	if current != nil {
+		return fmt.Errorf("already bound to %s/projects/%s", current.Server, current.ID)
+	}
+	c, err := creationClient(server)
+	if err != nil {
+		return err
+	}
+	teamID, err := c.creationWorkspace(ctx, team, *personal)
+	if err != nil {
+		return err
+	}
 	bound, err := project.CreateBinding(cwd, func() (project.Binding, error) {
-		return createProject(ctx, server, args[0])
+		return c.createProject(ctx, args[0], teamID)
 	})
 	if err != nil {
 		if bound.ID != "" {
@@ -67,13 +95,13 @@ func create(ctx context.Context, args []string) error {
 	return nil
 }
 
-func createProject(ctx context.Context, server, name string) (project.Binding, error) {
-	c, err := creationClient(server)
-	if err != nil {
-		return project.Binding{}, err
+func (c client) createProject(ctx context.Context, name, teamID string) (project.Binding, error) {
+	input := map[string]string{"name": name}
+	if teamID != "" {
+		input["teamId"] = teamID
 	}
-	var result struct{ ID string }
-	if err := c.call(ctx, "POST", "/projects", map[string]string{"name": name}, &result); err != nil {
+	var result struct{ ID, TeamID string }
+	if err := c.call(ctx, "POST", "/projects", input, &result); err != nil {
 		var failure *cloudError
 		if errors.As(err, &failure) {
 			return project.Binding{}, err
@@ -82,6 +110,9 @@ func createProject(ctx context.Context, server, name string) (project.Binding, e
 	}
 	if !idPattern.MatchString(result.ID) {
 		return project.Binding{}, fmt.Errorf("invalid project ID in creation response; check your projects at %s before retrying", c.server)
+	}
+	if result.TeamID != teamID {
+		return project.Binding{}, fmt.Errorf("Cloud returned a different workspace; review the created project at %s/projects/%s before binding", c.server, result.ID)
 	}
 	return project.Binding{Server: c.server, ID: result.ID}, nil
 }
