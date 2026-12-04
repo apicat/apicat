@@ -78,8 +78,14 @@ export function Teams() {
 
 export function TeamPage() {
   const { team: id } = useParams()
+  return <TeamDetails key={id} id={id!} />
+}
+
+function TeamDetails({ id }: { id: string }) {
   const { t } = useI18n()
-  const data = useResource<{ team: Team; projects: Project[] }>('/cloud/teams/' + id)
+  const [refresh, setRefresh] = useState(0)
+  const [transfer, setTransfer] = useState<{ project: string; email: string }>()
+  const data = useResource<{ team: Team; projects: Project[] }>('/cloud/teams/' + id, refresh)
   if (!data?.data) return <Feedback error={data?.error} />
   const { team, projects } = data.data
   return (
@@ -96,7 +102,18 @@ export function TeamPage() {
         )}
       </div>
       <CreateProject teamId={team.id} />
-      <ProjectGroups projects={projects} />
+      {transfer && <p role="status">{t('已将「{project}」移交给 {email}', transfer)}</p>}
+      <ProjectGroups
+        projects={projects}
+        onTransferred={
+          team.owner
+            ? (project, email) => {
+                setTransfer({ project, email })
+                setRefresh((v) => v + 1)
+              }
+            : undefined
+        }
+      />
     </section>
   )
 }

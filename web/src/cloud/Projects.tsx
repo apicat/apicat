@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import { asError, useI18n } from '@/lib/i18n'
 import { Feedback, useResource } from './resources'
 import type { Visibility } from './ProjectVisibility'
+import { ProjectOwnership } from './ProjectOwnership'
 
 export type Project = {
   id: string
@@ -70,20 +71,28 @@ export function CreateProject({ teamId }: { teamId?: string }) {
   )
 }
 
-function ProjectList({ projects }: { projects: Project[] }) {
+type ProjectListProps = {
+  projects: Project[]
+  onTransferred?: (project: string, email: string) => void
+}
+
+function ProjectList({ projects, onTransferred }: ProjectListProps) {
   const { team } = useParams()
   const { t } = useI18n()
   return (
     <ul className="divide-y rounded-xl border bg-card">
       {projects.map((p) => (
-        <li key={p.id}>
-          <Link className="flex items-center gap-3 p-4 hover:bg-hover" to={'/projects/' + p.id}>
+        <li key={p.id} className="flex flex-wrap items-center">
+          <Link
+            className="flex min-w-0 flex-1 items-center gap-3 p-4 hover:bg-hover"
+            to={'/projects/' + p.id}
+          >
             {p.visibility === 'public' ? (
               <Globe size={16} aria-label={t('公开项目')} />
             ) : (
               <LockKeyhole size={16} aria-label={t('私有项目')} />
             )}
-            <span className="flex-1 font-medium">
+            <span className="min-w-0 flex-1 break-words font-medium">
               {p.name}
               {p.teamName && p.teamId !== team && (
                 <span className="ml-2 text-xs font-normal text-muted-foreground">{p.teamName}</span>
@@ -94,29 +103,32 @@ function ProjectList({ projects }: { projects: Project[] }) {
             </span>
             <ChevronRight size={16} />
           </Link>
+          {onTransferred && p.teamId && (
+            <ProjectOwnership project={p} teamId={p.teamId} onTransferred={onTransferred} />
+          )}
         </li>
       ))}
     </ul>
   )
 }
 
-export function ProjectGroups({ projects }: { projects: Project[] }) {
+export function ProjectGroups({ projects, onTransferred }: ProjectListProps) {
   const { t } = useI18n()
   const joined = projects.filter((p) => p.canReadHistory)
   const other = projects.filter((p) => !p.canReadHistory)
   if (!projects.length) return <p className="text-muted-foreground">{t('尚无项目')}</p>
-  if (!other.length) return <ProjectList projects={joined} />
+  if (!other.length) return <ProjectList projects={joined} onTransferred={onTransferred} />
   return (
     <>
       {joined.length > 0 && (
         <section>
           <h2 className="mb-3 font-semibold">{t('我参与的项目')}</h2>
-          <ProjectList projects={joined} />
+          <ProjectList projects={joined} onTransferred={onTransferred} />
         </section>
       )}
       <section>
         <h2 className="mb-3 font-semibold">{t('团队其他项目')}</h2>
-        <ProjectList projects={other} />
+        <ProjectList projects={other} onTransferred={onTransferred} />
       </section>
     </>
   )

@@ -91,7 +91,7 @@ components:
 		t.Fatalf("first publication: %+v %v", p, err)
 	}
 	run(a, "already bound", "create", "Already bound")
-	invite, err := store.invite(ctx, invitationTarget{ProjectID: &p.ID}, member.Email)
+	invite, err := store.invite(ctx, owner.ID, invitationTarget{ProjectID: &p.ID}, member.Email)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ components:
 		t.Fatal("fresh pull did not reproduce original files")
 	}
 	run(b, "403", "publish", specDir)
-	if err := store.setPublish(ctx, p.ID, member.ID, true); err != nil {
+	if err := store.setPublish(ctx, owner.ID, p.ID, member.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	write(b, "notes.yaml", "keep this file")
@@ -200,7 +200,7 @@ components:
 	if out := run(b, "", "pull", specDir); !strings.Contains(out, "revision 10") || read(b, "openapi.yaml") != original || read(b, "models/item.yaml") != "type: string\n" {
 		t.Fatalf("pull after restoring revision 4: %s", out)
 	}
-	if err := store.removeMember(ctx, p.ID, member.ID); err != nil {
+	if err := store.removeMember(ctx, owner.ID, p.ID, member.ID); err != nil {
 		t.Fatal(err)
 	}
 	run(b, "404", "pull", specDir)
@@ -216,6 +216,26 @@ components:
 		t.Fatal(err)
 	}
 	run(b, "404", "read", url)
+
+	teamInvite, err := store.invite(ctx, owner.ID, invitationTarget{TeamID: &team.ID}, member.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.accept(ctx, member, teamInvite); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.transferProject(ctx, team.ID, p.ID, owner.ID, owner.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Both checkouts still resolve the original private project and its history.
+	if err := json.Unmarshal([]byte(run(a, "", "read", "self")), &catalog); err != nil || catalog.Revision != 10 {
+		t.Fatalf("original binding after transfer: %+v %v", catalog, err)
+	}
+	run(b, "", "pull", specDir)
+	write(b, "openapi.yaml", strings.Replace(original, "title: Orders", "title: Transferred orders", 1))
+	if out := run(b, "", "publish", specDir); !strings.Contains(out, "revision 11") {
+		t.Fatal(out)
+	}
 
 	// Failed validation keeps the new binding and leaves the head unpublished.
 	retry := checkout{t.TempDir(), a.home}

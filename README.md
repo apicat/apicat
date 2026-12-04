@@ -184,6 +184,8 @@ Open **My teams** after signing in to create a team. On the team page, open **Ma
 
 Members can create projects on the team page and become the owners of those projects. Team members can browse public team projects. Access to another member’s private project requires a separate project invitation, which grants read access by default. Team owners can read the latest documentation for projects they do not belong to under **Other team projects**. Revision history and publishing follow project membership and publishing permissions.
 
+On the team page, the team owner can choose **Transfer ownership** beside any project and select an existing team member. The new owner can publish, manage members and change project visibility. The previous owner keeps publishing access until the new owner changes it. Existing document links, CLI bindings and revision history continue to work.
+
 Run this command from the local project root to create a project in a specific team, bind it and publish revision 1.
 
 ```bash
@@ -215,7 +217,6 @@ Members with publish access can choose **Restore** on an earlier revision. For e
 
 ## Roadmap
 
-- **Collaboration** — team project ownership transfers
 - **Agent-native access** — API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite

@@ -6,41 +6,34 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-func (s *service) managedProject(c *echo.Context) (projectInfo, error) {
-	_, p, err := s.access(c)
-	if err != nil {
-		return p, err
-	}
-	if !p.CanManage {
-		return p, fail(403, "需要项目管理权限", nil)
-	}
-	return p, nil
-}
-func (s *service) managedTarget(c *echo.Context) (invitationTarget, error) {
+func (s *service) managedTarget(c *echo.Context) (invitationTarget, string, error) {
 	if id := c.Param("team"); id != "" {
 		ctx := c.Request().Context()
 		a, err := s.store.identity(ctx, tokenFor(c))
 		if err != nil {
-			return invitationTarget{}, err
+			return invitationTarget{}, "", err
 		}
 		team, err := s.store.team(ctx, a.ID, id)
 		if err != nil {
-			return invitationTarget{}, err
+			return invitationTarget{}, "", err
 		}
 		if !team.Owner {
-			return invitationTarget{}, fail(403, "需要团队负责人权限", nil)
+			return invitationTarget{}, "", fail(403, "需要团队负责人权限", nil)
 		}
-		return invitationTarget{TeamID: &team.ID}, nil
+		return invitationTarget{TeamID: &team.ID}, a.ID, nil
 	}
-	p, err := s.managedProject(c)
+	a, p, err := s.access(c)
 	if err != nil {
-		return invitationTarget{}, err
+		return invitationTarget{}, "", err
 	}
-	return invitationTarget{ProjectID: &p.ID}, nil
+	if !p.CanManage {
+		return invitationTarget{}, "", fail(403, "需要项目管理权限", nil)
+	}
+	return invitationTarget{ProjectID: &p.ID}, a.ID, nil
 }
 
 func (s *service) members(c *echo.Context) error {
-	target, err := s.managedTarget(c)
+	target, _, err := s.managedTarget(c)
 	if err != nil {
 		return err
 	}
@@ -51,7 +44,7 @@ func (s *service) members(c *echo.Context) error {
 	return c.JSON(200, result)
 }
 func (s *service) invite(c *echo.Context) error {
-	target, err := s.managedTarget(c)
+	target, actor, err := s.managedTarget(c)
 	if err != nil {
 		return err
 	}
@@ -59,7 +52,7 @@ func (s *service) invite(c *echo.Context) error {
 	if err := decode(c, &input, 2048); err != nil {
 		return err
 	}
-	token, err := s.store.invite(c.Request().Context(), target, input.Email)
+	token, err := s.store.invite(c.Request().Context(), actor, target, input.Email)
 	if err != nil {
 		return err
 	}
@@ -89,7 +82,7 @@ func (s *service) invitation(c *echo.Context) error {
 	return c.JSON(200, target)
 }
 func (s *service) changeMember(c *echo.Context) error {
-	p, err := s.managedProject(c)
+	target, actor, err := s.managedTarget(c)
 	if err != nil {
 		return err
 	}
@@ -99,7 +92,7 @@ func (s *service) changeMember(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 	if c.Request().Method == http.MethodDelete {
-		err = s.store.removeMember(ctx, p.ID, user)
+		err = s.store.removeMember(ctx, actor, *target.ProjectID, user)
 	} else {
 		var input struct {
 			CanPublish *bool `json:"canPublish"`
@@ -110,7 +103,7 @@ func (s *service) changeMember(c *echo.Context) error {
 		if input.CanPublish == nil {
 			return errInvalid
 		}
-		err = s.store.setPublish(ctx, p.ID, user, *input.CanPublish)
+		err = s.store.setPublish(ctx, actor, *target.ProjectID, user, *input.CanPublish)
 	}
 	if err != nil {
 		return err
@@ -118,7 +111,7 @@ func (s *service) changeMember(c *echo.Context) error {
 	return c.JSON(200, map[string]bool{"ok": true})
 }
 func (s *service) revokeInvitation(c *echo.Context) error {
-	target, err := s.managedTarget(c)
+	target, actor, err := s.managedTarget(c)
 	if err != nil {
 		return err
 	}
@@ -126,7 +119,7 @@ func (s *service) revokeInvitation(c *echo.Context) error {
 	if !projectID.MatchString(id) {
 		return errInvalid
 	}
-	if err := s.store.revokeInvitation(c.Request().Context(), target, id); err != nil {
+	if err := s.store.revokeInvitation(c.Request().Context(), actor, target, id); err != nil {
 		return err
 	}
 	return c.JSON(200, map[string]bool{"ok": true})

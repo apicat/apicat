@@ -16,7 +16,7 @@ func testRevisionHistory(t *testing.T, store *Store, objects *Objects, request f
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := store.invite(ctx, invitationTarget{ProjectID: &p.ID}, reader.Email)
+	code, err := store.invite(ctx, owner.ID, invitationTarget{ProjectID: &p.ID}, reader.Email)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func testRevisionHistory(t *testing.T, store *Store, objects *Objects, request f
 	request("GET", path+"/document?revision=25", viewer, nil, 404)
 	request("POST", restore, author, map[string]int{}, 400)
 	request("POST", path+"/revisions/2/restore", author, body, 400)
-	if err := store.setPublish(ctx, p.ID, reader.ID, true); err != nil {
+	if err := store.setPublish(ctx, owner.ID, p.ID, reader.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	request("POST", restore, viewer, body, 201)
@@ -124,7 +124,7 @@ func testRevisionHistory(t *testing.T, store *Store, objects *Objects, request f
 	if older := history("?before=3"); len(older.Revisions) != 2 || older.Revisions[0].Revision != 2 || older.Revisions[1].Revision != 1 || older.NextBefore != 0 {
 		t.Fatalf("older revisions: %+v", older)
 	}
-	if err := store.removeMember(ctx, p.ID, reader.ID); err != nil {
+	if err := store.removeMember(ctx, owner.ID, p.ID, reader.ID); err != nil {
 		t.Fatal(err)
 	}
 	request("GET", path+"/revisions", viewer, nil, 404)

@@ -112,6 +112,8 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.GET("/api/cloud/teams", s.teams)
 	e.POST("/api/cloud/teams", s.teams)
 	e.GET("/api/cloud/teams/:team", s.team)
+	e.GET("/api/cloud/teams/:team/projects/:id/owner", s.ownership)
+	e.PUT("/api/cloud/teams/:team/projects/:id/owner", s.ownership)
 	e.GET("/api/cloud/teams/:team/members", s.members)
 	e.POST("/api/cloud/teams/:team/invitations", s.invite)
 	e.DELETE("/api/cloud/teams/:team/invitations/:invite", s.revokeInvitation)

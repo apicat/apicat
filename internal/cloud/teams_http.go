@@ -46,3 +46,40 @@ func (s *service) team(c *echo.Context) error {
 	}
 	return c.JSON(200, map[string]any{"team": team, "projects": projects})
 }
+
+func (s *service) ownership(c *echo.Context) error {
+	ctx := c.Request().Context()
+	a, err := s.store.identity(ctx, tokenFor(c))
+	if err != nil {
+		return err
+	}
+	team, err := s.store.team(ctx, a.ID, c.Param("team"))
+	if err != nil {
+		return err
+	}
+	if !team.Owner {
+		return fail(403, "需要团队负责人权限", nil)
+	}
+	project := c.Param("id")
+	if !projectID.MatchString(project) {
+		return errDenied
+	}
+	if c.Request().Method == http.MethodGet {
+		result, err := s.store.projectOwnership(ctx, team.ID, project, a.ID)
+		if err != nil {
+			return err
+		}
+		return c.JSON(200, result)
+	}
+	var input struct {
+		ExpectedOwnerID string `json:"expectedOwnerId"`
+		NewOwnerID      string `json:"newOwnerId"`
+	}
+	if err := decode(c, &input, 2048); err != nil {
+		return err
+	}
+	if err := s.store.transferProject(ctx, team.ID, project, a.ID, input.ExpectedOwnerID, input.NewOwnerID); err != nil {
+		return err
+	}
+	return c.JSON(200, map[string]string{"ownerId": input.NewOwnerID})
+}

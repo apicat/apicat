@@ -69,7 +69,28 @@ func (s *Store) members(ctx context.Context, target invitationTarget) (membershi
 	})
 	return out, err
 }
-func (s *Store) invite(ctx context.Context, target invitationTarget, email string) (string, error) {
+
+// An old owner's in-flight membership edit must either commit before a
+// handover or fail its authorization check after the new owner takes over.
+func (s *Store) changeRoster(ctx context.Context, actor string, target invitationTarget, change func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		query, id, denied := "SELECT true FROM cloud_projects WHERE id=$1 AND owner_id=$2 FOR SHARE", target.ProjectID, "需要项目管理权限"
+		if target.TeamID != nil {
+			query, id, denied = "SELECT true FROM cloud_workspaces WHERE id=$1 AND owner_id=$2 AND kind='team'", target.TeamID, "需要团队负责人权限"
+		}
+		var allowed bool
+		err := tx.QueryRow(ctx, query, id, actor).Scan(&allowed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fail(403, denied, nil)
+		}
+		if err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
+func (s *Store) invite(ctx context.Context, actor string, target invitationTarget, email string) (string, error) {
 	email, err := normalizeEmail(email)
 	if err != nil {
 		return "", err
@@ -89,12 +110,18 @@ func (s *Store) invite(ctx context.Context, target invitationTarget, email strin
  WHERE NOT EXISTS(SELECT 1 FROM cloud_team_members m JOIN cloud_users u ON u.id=m.user_id WHERE m.team_id=$1 AND u.email=$2)
  ON CONFLICT(team_id,email) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at,accepted_at=NULL`
 	}
-	tag, err := s.pool.Exec(ctx, query, id, email, digest[:])
+	err = s.changeRoster(ctx, actor, target, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, query, id, email, digest[:])
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return fail(409, duplicateKey, nil)
+		}
+		return nil
+	})
 	if err != nil {
 		return "", err
-	}
-	if tag.RowsAffected() == 0 {
-		return "", fail(409, duplicateKey, nil)
 	}
 	return token, nil
 }
@@ -129,8 +156,8 @@ func (s *Store) accept(ctx context.Context, user account, token string) (invitat
 	})
 	return target, err
 }
-func (s *Store) removeMember(ctx context.Context, project, user string) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (s *Store) removeMember(ctx context.Context, actor, project, user string) error {
+	return s.changeRoster(ctx, actor, invitationTarget{ProjectID: &project}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM cloud_invitations WHERE project_id=$1 AND email=(SELECT email FROM cloud_users WHERE id=$2)", project, user); err != nil {
 			return err
 		}
@@ -144,15 +171,17 @@ func (s *Store) removeMember(ctx context.Context, project, user string) error {
 		return nil
 	})
 }
-func (s *Store) setPublish(ctx context.Context, project, user string, allow bool) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE cloud_members SET can_publish=$3 WHERE project_id=$1 AND user_id=$2 AND user_id<>(SELECT owner_id FROM cloud_projects WHERE id=$1)", project, user, allow)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return errInvalid
-	}
-	return nil
+func (s *Store) setPublish(ctx context.Context, actor, project, user string, allow bool) error {
+	return s.changeRoster(ctx, actor, invitationTarget{ProjectID: &project}, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE cloud_members SET can_publish=$3 WHERE project_id=$1 AND user_id=$2 AND user_id<>(SELECT owner_id FROM cloud_projects WHERE id=$1)", project, user, allow)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errInvalid
+		}
+		return nil
+	})
 }
 
 type invitationPreview struct {
@@ -172,13 +201,15 @@ func (s *Store) invitationPreview(ctx context.Context, user account, token strin
 	return preview, err
 }
 
-func (s *Store) revokeInvitation(ctx context.Context, target invitationTarget, invitation string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM cloud_invitations WHERE id=$1 AND (project_id=$2 OR team_id=$3) AND accepted_at IS NULL", invitation, target.ProjectID, target.TeamID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return errInvitation
-	}
-	return nil
+func (s *Store) revokeInvitation(ctx context.Context, actor string, target invitationTarget, invitation string) error {
+	return s.changeRoster(ctx, actor, target, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "DELETE FROM cloud_invitations WHERE id=$1 AND (project_id=$2 OR team_id=$3) AND accepted_at IS NULL", invitation, target.ProjectID, target.TeamID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errInvitation
+		}
+		return nil
+	})
 }
