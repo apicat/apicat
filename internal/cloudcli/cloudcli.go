@@ -55,12 +55,15 @@ func endpoint(raw string) (string, string, error) {
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host), strings.TrimSuffix(u.Path, "/"), nil
 }
-func privatePath(kind, key string) (string, error) {
+func cloudPath(relative string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".apicat", "cloud", kind, fmt.Sprintf("%x.json", sha256.Sum256([]byte(key)))), nil
+	return filepath.Join(home, ".apicat", "cloud", relative), nil
+}
+func privatePath(kind, key string) (string, error) {
+	return cloudPath(filepath.Join(kind, fmt.Sprintf("%x.json", sha256.Sum256([]byte(key)))))
 }
 func (c client) call(ctx context.Context, method, path string, input, output any) error {
 	return c.callLimit(ctx, method, path, input, output, 1<<20)
@@ -125,6 +128,8 @@ func Run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "login":
 		return login(ctx, args)
+	case "create":
+		return create(ctx, args[1:])
 	case "bind":
 		return bind(ctx, args)
 	case "deps":
@@ -134,7 +139,7 @@ func Run(ctx context.Context, args []string) error {
 	case "read":
 		return read(ctx, args)
 	case "publish":
-		return publish(ctx, args)
+		return publish(ctx, args[1:])
 	case "pull":
 		return pull(ctx, args)
 	default:
@@ -181,6 +186,13 @@ func login(ctx context.Context, args []string) error {
 	if err := project.WriteJSON(name, session{email, result.Token}); err != nil {
 		return err
 	}
+	instance, err := cloudPath("instance.json")
+	if err == nil {
+		err = project.WriteJSON(instance, origin)
+	}
+	if err != nil {
+		return fmt.Errorf("login saved for %s, recording the default instance: %w", origin, err)
+	}
 	fmt.Printf("Logged in to %s as %s\n", origin, email)
 	return nil
 }
@@ -216,11 +228,11 @@ func bind(ctx context.Context, args []string) error {
 	fmt.Printf("Bound to %s/projects/%s\n", target.Server, target.ID)
 	return nil
 }
-func publish(ctx context.Context, args []string) error {
-	if len(args) > 2 {
+func publish(ctx context.Context, dirArgs []string) error {
+	if len(dirArgs) > 1 {
 		return errors.New("usage: apicat-cli publish [spec-directory]")
 	}
-	work, release, err := openCopy(args[1:])
+	work, release, err := openCopy(dirArgs)
 	if err != nil {
 		return err
 	}

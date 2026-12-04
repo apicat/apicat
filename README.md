@@ -146,6 +146,14 @@ apicat-cli bind http://127.0.0.1:20318/projects/<project-id>
 apicat-cli publish
 ```
 
+After signing in with the CLI, you can also create and bind a private project in your personal workspace. To publish the configured local spec as revision 1, run:
+
+```bash
+apicat-cli create orders --publish
+```
+
+Omit `--publish` to create and bind only. To use a specific spec directory for the first publication, run `apicat-cli create orders --publish ./spec`. The CLI uses the instance from your most recent successful login. Use `--server <instance-url>` to select another saved login or one from an older CLI. An existing local binding stops creation before the CLI contacts the server. If publication fails, the binding is saved. Fix the issue and retry with `apicat-cli publish`, passing the same spec directory if you specified one.
+
 `publish [spec-directory]` collects the entry file and its relative YAML/JSON references, up to 512 files and 8 MiB of source in total. The client and server validate the snapshot. Refresh the project page after publication. Bindings live in the project's `.apicat/setting.json`. Login and revision state live under the user's `.apicat/cloud/` directory. Use `login <server-url> <email> --password-stdin` to read a password from standard input. Remote instances use HTTPS.
 
 ### Public and private projects

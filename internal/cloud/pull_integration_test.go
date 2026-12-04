@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/apicat/apicat/v3/internal/project"
 )
 
 // Runs the shipped CLI from two separate homes against PostgreSQL and S3.
@@ -17,17 +19,6 @@ func testPullCollaboration(t *testing.T, handler http.Handler, store *Store, own
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	ctx := t.Context()
-	p, err := store.create(ctx, owner.ID, "Pull collaboration", "private")
-	if err != nil {
-		t.Fatal(err)
-	}
-	invite, err := store.invite(ctx, p.ID, member.Email)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.accept(ctx, member, invite); err != nil {
-		t.Fatal(err)
-	}
 	bin := filepath.Join(t.TempDir(), "apicat-cli")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
@@ -52,7 +43,6 @@ func testPullCollaboration(t *testing.T, handler http.Handler, store *Store, own
 	}
 	for w, email := range map[checkout]string{a: owner.Email, b: member.Email} {
 		run(w, "", "login", server.URL, email, "--password-stdin")
-		run(w, "", "bind", server.URL+"/projects/"+p.ID)
 	}
 	const specDir = "API docs"
 	write := func(w checkout, name, data string) {
@@ -84,7 +74,26 @@ components:
     Item: {$ref: './models/item.yaml'}
 `
 	write(a, "models/item.yaml", "type: string\n")
-	for _, v := range []string{"1", "2", "3", "4"} {
+	write(a, "openapi.yaml", doc)
+	run(a, "", "create", "Pull collaboration", "--publish", specDir)
+	bound, err := project.ReadBinding(a.dir)
+	if err != nil || bound == nil || bound.Server != server.URL {
+		t.Fatalf("created binding: %v %v", bound, err)
+	}
+	p, err := store.project(ctx, owner.ID, bound.ID)
+	if err != nil || p.Revision != 1 || p.Visibility != "private" || !p.CanManage {
+		t.Fatalf("first publication: %+v %v", p, err)
+	}
+	run(a, "already bound", "create", "Already bound")
+	invite, err := store.invite(ctx, p.ID, member.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.accept(ctx, member, invite); err != nil {
+		t.Fatal(err)
+	}
+	run(b, "", "bind", server.URL+"/projects/"+p.ID)
+	for _, v := range []string{"2", "3", "4"} {
 		write(a, "openapi.yaml", strings.Replace(doc, "'1'", "'"+v+"'", 1))
 		run(a, "", "publish", specDir)
 	}
@@ -201,4 +210,27 @@ components:
 		t.Fatal(err)
 	}
 	run(b, "404", "read", url)
+
+	// Failed validation keeps the new binding and leaves the head unpublished.
+	retry := checkout{t.TempDir(), a.home}
+	if err := project.WriteJSON(filepath.Join(retry.dir, ".apicat", "setting.json"), project.Settings{SpecDir: specDir}); err != nil {
+		t.Fatal(err)
+	}
+	write(retry, "openapi.yaml", "invalid: [")
+	run(retry, "retry with apicat-cli publish", "create", "First publication recovery", "--server", server.URL, "--publish")
+	target, err := project.ReadBinding(retry.dir)
+	if err != nil || target == nil {
+		t.Fatalf("missing recovery binding: %v, %v", target, err)
+	}
+	current, err := store.project(ctx, owner.ID, target.ID)
+	if err != nil || current.Revision != 0 {
+		t.Fatalf("after failed publication: %+v %v", current, err)
+	}
+	write(retry, "openapi.yaml", doc)
+	write(retry, "models/item.yaml", "type: string\n")
+	run(retry, "", "publish")
+	current, err = store.project(ctx, owner.ID, target.ID)
+	if err != nil || current.Revision != 1 {
+		t.Fatalf("after publication retry: %+v %v", current, err)
+	}
 }

@@ -117,9 +117,13 @@ func physicalDir(dir string) (string, error) {
 func (w *workingCopy) save() error { return project.WriteJSON(w.stateFile, w.state) }
 
 func (w *workingCopy) command(args string) string {
+	return syncCommand(args, w.dirArg)
+}
+
+func syncCommand(args, dir string) string {
 	cmd := "apicat-cli " + args
-	if w.dirArg != "" {
-		cmd += " '" + strings.ReplaceAll(w.dirArg, "'", "'\\''") + "'"
+	if dir != "" {
+		cmd += " '" + strings.ReplaceAll(dir, "'", "'\\''") + "'"
 	}
 	return cmd
 }

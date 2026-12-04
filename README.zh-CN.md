@@ -146,6 +146,14 @@ apicat-cli bind http://127.0.0.1:20318/projects/<项目ID>
 apicat-cli publish
 ```
 
+也可以在 CLI 登录后直接创建并绑定个人工作区的私有项目。下面的命令会把本地配置的文档发布为第 1 版。
+
+```bash
+apicat-cli create orders --publish
+```
+
+省略 `--publish` 即可只创建和绑定。要指定本次发布的文档目录，可用 `apicat-cli create orders --publish ./spec`。默认使用最近一次成功登录的实例，也可以用 `--server <实例地址>` 选择已登录的实例。旧版 CLI 保存的登录可以直接配合 `--server` 使用。本地已有绑定时，创建会在请求云端前停止。首次发布失败会保留绑定，修正问题后运行 `apicat-cli publish` 重试；如果先前指定了目录，重试时使用同一目录。
+
 `publish [spec-directory]` 收集入口和相对引用的 YAML/JSON 文档，上限为 512 个文件、源文件合计 8 MiB。两端均校验，发布成功后在项目页刷新查看。绑定保存在项目级 `.apicat/setting.json`，登录和修订信息保存在用户目录的 `.apicat/cloud/`。密码可用 `login <服务地址> <邮箱> --password-stdin` 从标准输入读取。远端实例使用 HTTPS。
 
 ### 公开和私有项目

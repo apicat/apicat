@@ -66,3 +66,18 @@ func TestDependencySettings(t *testing.T) {
 		t.Fatalf("%+v %v", settings, err)
 	}
 }
+
+func TestCreateBindingReservesTargetAndReportsUnsavedProject(t *testing.T) {
+	cwd := t.TempDir()
+	target := Binding{"https://docs.example", "new-project"}
+	got, err := CreateBinding(cwd, func() (Binding, error) {
+		if err := Bind(cwd, Binding{"https://docs.example", "other"}); err == nil {
+			t.Fatal("competing bind succeeded during creation")
+		}
+		// Simulate a local write failure after the remote project exists.
+		return target, os.Mkdir(filepath.Join(cwd, ".apicat", "setting.json"), 0700)
+	})
+	if err == nil || got != target {
+		t.Fatalf("expected a recoverable project after write failure, got %+v, %v", got, err)
+	}
+}

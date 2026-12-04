@@ -38,7 +38,51 @@ func AddDependency(cwd, alias string, target Binding) error {
 }
 func Bind(cwd string, target Binding) error { return setTarget(cwd, "self", target) }
 
+// CreateBinding reserves the local binding while create obtains the new project ID.
+// A nonzero binding with an error means creation succeeded but saving it failed.
+func CreateBinding(cwd string, create func() (Binding, error)) (Binding, error) {
+	var created Binding
+	err := withSettings(cwd, func(name string, settings Settings) error {
+		if settings.Cloud != nil {
+			return fmt.Errorf("already bound to %s/projects/%s", settings.Cloud.Server, settings.Cloud.ID)
+		}
+		target, err := create()
+		if err != nil {
+			return err
+		}
+		created = target
+		settings.Cloud = &target
+		return WriteJSON(name, settings)
+	})
+	return created, err
+}
+
 func setTarget(cwd, alias string, target Binding) error {
+	return withSettings(cwd, func(name string, settings Settings) error {
+		var prev *Binding
+		if alias == "self" {
+			prev = settings.Cloud
+			settings.Cloud = &target
+		} else {
+			if old, ok := settings.Dependencies[alias]; ok {
+				prev = &old
+			}
+			if settings.Dependencies == nil {
+				settings.Dependencies = map[string]Binding{}
+			}
+			settings.Dependencies[alias] = target
+		}
+		if prev != nil {
+			if *prev == target {
+				return nil
+			}
+			return fmt.Errorf("%s already bound to %s/projects/%s", alias, prev.Server, prev.ID)
+		}
+		return WriteJSON(name, settings)
+	})
+}
+
+func withSettings(cwd string, update func(string, Settings) error) error {
 	dir := filepath.Join(cwd, ".apicat")
 	release, err := LockFile(filepath.Join(dir, ".bind.lock"))
 	if err != nil {
@@ -61,26 +105,7 @@ func setTarget(cwd, alias string, target Binding) error {
 		}
 		settings.SpecDir = fallback.SpecDir
 	}
-	var prev *Binding
-	if alias == "self" {
-		prev = settings.Cloud
-		settings.Cloud = &target
-	} else {
-		if old, ok := settings.Dependencies[alias]; ok {
-			prev = &old
-		}
-		if settings.Dependencies == nil {
-			settings.Dependencies = map[string]Binding{}
-		}
-		settings.Dependencies[alias] = target
-	}
-	if prev != nil {
-		if *prev == target {
-			return nil
-		}
-		return fmt.Errorf("%s already bound to %s/projects/%s", alias, prev.Server, prev.ID)
-	}
-	return WriteJSON(name, settings)
+	return update(name, settings)
 }
 
 // LockFile serializes CLI processes updating the same working copy.
