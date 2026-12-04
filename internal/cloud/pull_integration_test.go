@@ -236,6 +236,13 @@ components:
 	if out := run(b, "", "publish", specDir); !strings.Contains(out, "revision 11") {
 		t.Fatal(out)
 	}
+	if err := store.removeTeamMember(ctx, owner.ID, team.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	run(b, "404", "read", "self")
+	run(b, "404", "pull", specDir)
+	run(b, "404", "publish", specDir)
+	run(a, "", "read", "self")
 
 	// Failed validation keeps the new binding and leaves the head unpublished.
 	retry := checkout{t.TempDir(), a.home}

@@ -95,55 +95,70 @@ function MemberRoster({ base, team }: { base: string; team: boolean }) {
                   ) : team ? (
                     <span>{t('成员')}</span>
                   ) : (
-                    <>
-                      <select
-                        aria-label={t('设置 {email} 的权限', { email: m.email })}
-                        className="rounded-md border bg-card px-2 py-1.5"
-                        disabled={busy}
-                        value={m.canPublish ? 'publish' : 'read'}
-                        onChange={(e) => {
-                          const canPublish = e.target.value === 'publish'
-                          void change(async () => {
-                            await api(path + '/members/' + m.id, {
-                              method: 'PATCH',
-                              body: JSON.stringify({ canPublish }),
-                            })
+                    <select
+                      aria-label={t('设置 {email} 的权限', { email: m.email })}
+                      className="rounded-md border bg-card px-2 py-1.5"
+                      disabled={busy}
+                      value={m.canPublish ? 'publish' : 'read'}
+                      onChange={(e) => {
+                        const canPublish = e.target.value === 'publish'
+                        void change(async () => {
+                          await api(path + '/members/' + m.id, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ canPublish }),
                           })
-                        }}
-                      >
-                        <option value="read">{t('只读')}</option>
-                        <option value="publish">{t('可发布')}</option>
-                      </select>
-                      {removing === m.id ? (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={busy}
-                            onClick={() =>
-                              change(async () => {
-                                await api(path + '/members/' + m.id, { method: 'DELETE' })
-                              })
-                            }
-                          >
-                            {t('确认移除')}
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setRemoving('')}>
-                            {t('取消')}
-                          </Button>
-                        </>
-                      ) : (
+                        })
+                      }}
+                    >
+                      <option value="read">{t('只读')}</option>
+                      <option value="publish">{t('可发布')}</option>
+                    </select>
+                  )}
+                  {!m.owner &&
+                    (removing === m.id ? (
+                      <>
+                        {team && (
+                          <p className="basis-full text-muted-foreground">
+                            {t(
+                              '移出 {email} 后，将收回该成员在本团队所有项目的权限，发给该成员的旧邀请也将失效。其负责的团队项目将由你接管。',
+                              { email: m.email },
+                            )}
+                          </p>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={busy}
+                          onClick={() =>
+                            change(async () => {
+                              await api(path + '/members/' + m.id, { method: 'DELETE' })
+                              if (invitation?.email.toLowerCase() === m.email.toLowerCase()) {
+                                setInvitation(undefined)
+                              }
+                            })
+                          }
+                        >
+                          {t('确认移除')}
+                        </Button>
                         <Button
                           size="sm"
                           variant="ghost"
                           disabled={busy}
-                          onClick={() => setRemoving(m.id)}
+                          onClick={() => setRemoving('')}
                         >
-                          {t('移除成员')}
+                          {t('取消')}
                         </Button>
-                      )}
-                    </>
-                  )}
+                      </>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setRemoving(m.id)}
+                      >
+                        {t(team ? '移出团队' : '移除成员')}
+                      </Button>
+                    ))}
                 </li>
               ))}
             </ul>

@@ -241,6 +241,9 @@ func TestPrivatePublication(t *testing.T) {
 		t.Fatalf("cross-site write: %d %s", w.Code, body)
 	}
 	testTeamWorkspaces(t, request, reader, author, viewer, outsider)
+	t.Run("remove member during project grants", func(t *testing.T) {
+		testConcurrentTeamRemoval(t, store, owner, reader)
+	})
 	testProjectOwnership(t, store, request, accountFor, p.ID)
 	testProjectVisibility(t, handler, request, reader, author, viewer, outsider)
 	testRevisionHistory(t, store, objects, request, owner, reader, author, viewer, outsider)

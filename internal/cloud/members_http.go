@@ -91,7 +91,9 @@ func (s *service) changeMember(c *echo.Context) error {
 		return errInvalid
 	}
 	ctx := c.Request().Context()
-	if c.Request().Method == http.MethodDelete {
+	if target.TeamID != nil {
+		err = s.store.removeTeamMember(ctx, actor, *target.TeamID, user)
+	} else if c.Request().Method == http.MethodDelete {
 		err = s.store.removeMember(ctx, actor, *target.ProjectID, user)
 	} else {
 		var input struct {

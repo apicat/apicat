@@ -182,6 +182,11 @@ func (s *Store) create(ctx context.Context, user, name, visibility string, teamI
 		return p, errInvalid
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if teamID != nil {
+			if err := lockTeamAccess(ctx, tx, teamID, nil); err != nil {
+				return err
+			}
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO cloud_projects(workspace_id,name,owner_id,visibility)
  SELECT w.id,$2,$1,$3 FROM cloud_workspaces w
  WHERE ($4::uuid IS NULL AND w.kind='personal' AND w.owner_id=$1)
@@ -253,6 +258,9 @@ func (s *Store) setVisibility(ctx context.Context, owner, project, value string)
 func (s *Store) commit(ctx context.Context, user, id, key string, base int64, restoredFrom *int64) (publicationResult, error) {
 	var result publicationResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockTeamAccess(ctx, tx, nil, &id); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `UPDATE cloud_projects p SET revision=revision+1
    WHERE id=$1 AND revision=$2 AND EXISTS(SELECT 1 FROM cloud_members WHERE project_id=p.id AND user_id=$3 AND can_publish)
    RETURNING revision`, id, base, user).Scan(&result.Revision)

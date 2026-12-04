@@ -74,6 +74,9 @@ func (s *Store) members(ctx context.Context, target invitationTarget) (membershi
 // handover or fail its authorization check after the new owner takes over.
 func (s *Store) changeRoster(ctx context.Context, actor string, target invitationTarget, change func(pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockTeamAccess(ctx, tx, target.TeamID, target.ProjectID); err != nil {
+			return err
+		}
 		query, id, denied := "SELECT true FROM cloud_projects WHERE id=$1 AND owner_id=$2 FOR SHARE", target.ProjectID, "需要项目管理权限"
 		if target.TeamID != nil {
 			query, id, denied = "SELECT true FROM cloud_workspaces WHERE id=$1 AND owner_id=$2 AND kind='team'", target.TeamID, "需要团队负责人权限"

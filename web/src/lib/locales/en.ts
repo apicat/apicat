@@ -60,6 +60,10 @@ export const en = {
   '{date} 到期': 'Expires {date}',
   待接受的邀请: 'Pending invitations',
   移除成员: 'Remove member',
+  移出团队: 'Remove from team',
+  无法移除团队负责人: 'The team owner cannot be removed',
+  '移出 {email} 后，将收回该成员在本团队所有项目的权限，发给该成员的旧邀请也将失效。其负责的团队项目将由你接管。':
+    'Removing {email} revokes their member access to every project in this team and invalidates their existing invitations here. You will take ownership of any team projects they own.',
   确认移除: 'Confirm removal',
   可发布: 'Can publish',
   只读: 'Read only',

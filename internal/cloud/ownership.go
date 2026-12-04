@@ -39,6 +39,9 @@ func (s *Store) transferProject(ctx context.Context, team, project, actor, expec
 		return errInvalid
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockTeamAccess(ctx, tx, &team, nil); err != nil {
+			return err
+		}
 		var current string
 		err := tx.QueryRow(ctx, "SELECT p.owner_id"+ownedTeamProject+" FOR NO KEY UPDATE OF p", team, project, actor).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {

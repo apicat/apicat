@@ -186,6 +186,8 @@ Members can create projects on the team page and become the owners of those proj
 
 On the team page, the team owner can choose **Transfer ownership** beside any project and select an existing team member. The new owner can publish, manage members and change project visibility. The previous owner keeps publishing access until the new owner changes it. Existing document links, CLI bindings and revision history continue to work.
 
+In **Manage team members**, the team owner can choose **Remove from team** and confirm. Removal revokes the member’s access to private projects, revision history, publishing and management across that team, and invalidates their team and project invitations there. The team owner takes over any projects the departing member owns. To choose a different successor, transfer those projects first. The former member can still read the latest public documentation as a visitor. Rejoining the team requires new project grants to regain member access.
+
 Run this command from the local project root to create a project in a specific team, bind it and publish revision 1.
 
 ```bash

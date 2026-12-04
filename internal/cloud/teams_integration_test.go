@@ -3,6 +3,7 @@ package cloud
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -106,5 +107,137 @@ func testTeamWorkspaces(t *testing.T, request func(string, string, string, any, 
 	}
 	if list := request("GET", path, author, nil, 200); bytes.Contains(list, []byte(personal.ID)) {
 		t.Fatal("personal project in team")
+	}
+
+	request("POST", "/invitations/accept", viewer, invite("/projects/"+personal.ID, reader.Email), 200)
+	var pendingProject projectInfo
+	decode(request("POST", "/projects", author, map[string]string{"name": "Shipping", "teamId": team.ID}, 201), &pendingProject)
+	pending := invite("/projects/"+pendingProject.ID, reader.Email)
+	memberPath := path + "/members/" + reader.ID
+	request("DELETE", memberPath, "", nil, 401)
+	request("DELETE", memberPath, outsider, nil, 404)
+	request("DELETE", memberPath, viewer, nil, 403)
+	request("DELETE", path+"/members/"+roster.Members[0].ID, author, nil, 400)
+	request("DELETE", path+"/members/invalid", author, nil, 400)
+	request("PATCH", projectPath+"/members/"+reader.ID, author, map[string]bool{"canPublish": true}, 200)
+	ownedPath := "/projects/" + other.ID
+	// The team owner already has a pending project invitation when they inherit it.
+	var ownerLink struct{ Path string }
+	decode(request("POST", ownedPath+"/invitations", viewer, map[string]string{"email": roster.Members[0].Email}, 201), &ownerLink)
+	for range 2 {
+		request("DELETE", memberPath, author, nil, 200)
+	}
+	request("GET", path, viewer, nil, 404)
+	request("POST", "/projects", viewer, projectInput, 404)
+	for _, suffix := range []string{"", "/operations", "/document", "/source", "/raw/openapi", "/revisions"} {
+		request("GET", projectPath+suffix, viewer, nil, 404)
+	}
+	request("POST", projectPath+"/publish", viewer, publication, 404)
+	for _, token := range []map[string]string{teamInvite, projectInvite, pending} {
+		request("POST", "/invitations/preview", viewer, token, 403)
+		request("POST", "/invitations/accept", viewer, token, 403)
+	}
+	request("POST", "/invitations/accept", author, map[string]string{"invitation": strings.TrimPrefix(ownerLink.Path, "/invite#")}, 403)
+	// Published public documentation still works for visitors. Membership-only actions do not.
+	request("GET", ownedPath+"/raw/openapi", viewer, nil, 200)
+	request("GET", ownedPath+"/revisions", viewer, nil, 404)
+	request("GET", ownedPath+"/document?revision=1", viewer, nil, 404)
+	request("POST", ownedPath+"/publish", viewer, publication, 403)
+	request("POST", ownedPath+"/revisions/1/restore", viewer, map[string]int{"base": 1}, 403)
+	request("GET", ownedPath+"/members", viewer, nil, 403)
+	var inherited projectInfo
+	decode(request("GET", ownedPath, author, nil, 200), &inherited)
+	if !inherited.CanManage || !inherited.CanPublish || inherited.Revision != 1 {
+		t.Fatalf("team owner's inherited project: %+v", inherited)
+	}
+	var history revisionPage
+	decode(request("GET", ownedPath+"/revisions", author, nil, 200), &history)
+	if len(history.Revisions) != 1 || history.Revisions[0].Author != reader.Email {
+		t.Fatalf("historical attribution after removal: %+v", history)
+	}
+	request("GET", "/projects/"+personal.ID, viewer, nil, 200)
+	decode(request("GET", path+"/members", author, nil, 200), &roster)
+	if len(roster.Members) != 1 || !roster.Members[0].Owner {
+		t.Fatalf("team roster after removal: %+v", roster)
+	}
+	// A fresh project-only invitation is an independent grant. Retrying the team
+	// removal cannot revoke it, and rejoining the team does not restore old grants.
+	request("POST", "/invitations/accept", viewer, invite("/projects/"+pendingProject.ID, reader.Email), 200)
+	request("DELETE", memberPath, author, nil, 200)
+	request("GET", "/projects/"+pendingProject.ID, viewer, nil, 200)
+	request("POST", "/invitations/accept", viewer, invite(path, reader.Email), 200)
+	request("GET", path, viewer, nil, 200)
+	request("GET", projectPath, viewer, nil, 404)
+	request("GET", ownedPath+"/revisions", viewer, nil, 404)
+}
+
+func testConcurrentTeamRemoval(t *testing.T, store *Store, owner, departing account) {
+	ctx := t.Context()
+	team, err := store.createTeam(ctx, owner.ID, "Concurrent removal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	join, err := store.invite(ctx, owner.ID, invitationTarget{TeamID: &team.ID}, departing.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.accept(ctx, departing, join); err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.create(ctx, owner.ID, "Existing", "private", &team.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.invite(ctx, owner.ID, invitationTarget{ProjectID: &project.ID}, departing.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	done := make(chan error, 3)
+	go func() {
+		<-start
+		_, err := store.create(ctx, departing.ID, "New", "private", &team.ID)
+		if errors.Is(err, errTeamDenied) {
+			err = nil
+		}
+		done <- err
+	}()
+	go func() {
+		<-start
+		_, err := store.accept(ctx, departing, pending)
+		if errors.Is(err, errInvitation) {
+			err = nil
+		}
+		done <- err
+	}()
+	go func() {
+		<-start
+		err := store.transferProject(ctx, team.ID, project.ID, owner.ID, owner.ID, departing.ID)
+		var f *fault
+		if errors.As(err, &f) && f.message.Key == "接任者必须是当前团队成员" {
+			err = nil
+		}
+		done <- err
+	}()
+	close(start)
+	if err := store.removeTeamMember(ctx, owner.ID, team.ID, departing.ID); err != nil {
+		t.Error(err)
+	}
+	for range 3 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	projects, err := store.teamProjects(ctx, owner.ID, team.ID)
+	if err != nil || len(projects) == 0 {
+		t.Fatalf("list team projects: %v %v", projects, err)
+	}
+	for _, p := range projects {
+		if !p.CanManage || !p.CanPublish {
+			t.Fatalf("project left without successor: %+v", p)
+		}
+		if _, err := store.project(ctx, departing.ID, p.ID); !errors.Is(err, errDenied) {
+			t.Fatalf("removed member retained project %s: %v", p.ID, err)
+		}
 	}
 }
