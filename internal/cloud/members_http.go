@@ -16,19 +16,42 @@ func (s *service) managedProject(c *echo.Context) (projectInfo, error) {
 	}
 	return p, nil
 }
-func (s *service) members(c *echo.Context) error {
+func (s *service) managedTarget(c *echo.Context) (invitationTarget, error) {
+	if id := c.Param("team"); id != "" {
+		ctx := c.Request().Context()
+		a, err := s.store.identity(ctx, tokenFor(c))
+		if err != nil {
+			return invitationTarget{}, err
+		}
+		team, err := s.store.team(ctx, a.ID, id)
+		if err != nil {
+			return invitationTarget{}, err
+		}
+		if !team.Owner {
+			return invitationTarget{}, fail(403, "需要团队负责人权限", nil)
+		}
+		return invitationTarget{TeamID: &team.ID}, nil
+	}
 	p, err := s.managedProject(c)
+	if err != nil {
+		return invitationTarget{}, err
+	}
+	return invitationTarget{ProjectID: &p.ID}, nil
+}
+
+func (s *service) members(c *echo.Context) error {
+	target, err := s.managedTarget(c)
 	if err != nil {
 		return err
 	}
-	result, err := s.store.members(c.Request().Context(), p.ID)
+	result, err := s.store.members(c.Request().Context(), target)
 	if err != nil {
 		return err
 	}
 	return c.JSON(200, result)
 }
 func (s *service) invite(c *echo.Context) error {
-	p, err := s.managedProject(c)
+	target, err := s.managedTarget(c)
 	if err != nil {
 		return err
 	}
@@ -36,7 +59,7 @@ func (s *service) invite(c *echo.Context) error {
 	if err := decode(c, &input, 2048); err != nil {
 		return err
 	}
-	token, err := s.store.invite(c.Request().Context(), p.ID, input.Email)
+	token, err := s.store.invite(c.Request().Context(), target, input.Email)
 	if err != nil {
 		return err
 	}
@@ -53,17 +76,17 @@ func (s *service) invitation(c *echo.Context) error {
 		return err
 	}
 	if c.Path() == "/api/cloud/invitations/preview" {
-		name, err := s.store.invitedProject(ctx, a, input.Invitation)
+		preview, err := s.store.invitationPreview(ctx, a, input.Invitation)
 		if err != nil {
 			return err
 		}
-		return c.JSON(200, map[string]string{"name": name})
+		return c.JSON(200, preview)
 	}
-	id, err := s.store.accept(ctx, a, input.Invitation)
+	target, err := s.store.accept(ctx, a, input.Invitation)
 	if err != nil {
 		return err
 	}
-	return c.JSON(200, map[string]string{"projectId": id})
+	return c.JSON(200, target)
 }
 func (s *service) changeMember(c *echo.Context) error {
 	p, err := s.managedProject(c)
@@ -95,7 +118,7 @@ func (s *service) changeMember(c *echo.Context) error {
 	return c.JSON(200, map[string]bool{"ok": true})
 }
 func (s *service) revokeInvitation(c *echo.Context) error {
-	p, err := s.managedProject(c)
+	target, err := s.managedTarget(c)
 	if err != nil {
 		return err
 	}
@@ -103,7 +126,7 @@ func (s *service) revokeInvitation(c *echo.Context) error {
 	if !projectID.MatchString(id) {
 		return errInvalid
 	}
-	if err := s.store.revokeInvitation(c.Request().Context(), p.ID, id); err != nil {
+	if err := s.store.revokeInvitation(c.Request().Context(), target, id); err != nil {
 		return err
 	}
 	return c.JSON(200, map[string]bool{"ok": true})

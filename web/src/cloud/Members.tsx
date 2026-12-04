@@ -12,13 +12,14 @@ type Invitation = { id: string; email: string; expiresAt: string }
 type Roster = { members: Member[]; invitations: Invitation[] }
 
 export function Members() {
-  const { projectId } = useParams()
-  return <ProjectMembers key={projectId} projectId={projectId!} />
+  const { projectId, team } = useParams()
+  const base = team ? '/teams/' + team : '/projects/' + projectId
+  return <MemberRoster key={base} base={base} team={Boolean(team)} />
 }
-function ProjectMembers({ projectId }: { projectId: string }) {
+function MemberRoster({ base, team }: { base: string; team: boolean }) {
   const { t, locale } = useI18n()
   const [refresh, setRefresh] = useState(0)
-  const path = '/cloud/projects/' + projectId
+  const path = '/cloud' + base
   const roster = useResource<Roster>(path + '/members', refresh)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error>()
@@ -52,10 +53,10 @@ function ProjectMembers({ projectId }: { projectId: string }) {
   }
   return (
     <section className="mx-auto max-w-3xl space-y-6">
-      <Link className="text-sm text-muted-foreground underline" to={'/projects/' + projectId}>
-        {t('返回项目')}
+      <Link className="text-sm text-muted-foreground underline" to={base}>
+        {t(team ? '返回团队' : '返回项目')}
       </Link>
-      <h1 className="text-2xl font-semibold">{t('管理成员')}</h1>
+      <h1 className="text-2xl font-semibold">{t(team ? '管理团队成员' : '管理成员')}</h1>
       {error && <Feedback error={error} />}
       {!roster?.data ? (
         <Feedback error={roster?.error} />
@@ -70,7 +71,11 @@ function ProjectMembers({ projectId }: { projectId: string }) {
               <Button disabled={busy}>{t('生成邀请链接')}</Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              {t('接受邀请后默认为只读。邀请链接 7 天内有效。')}
+              {t(
+                team
+                  ? '团队邀请 7 天内有效。私有项目需单独邀请。'
+                  : '接受邀请后默认为只读。邀请链接 7 天内有效。',
+              )}
             </p>
             {invitation && (
               <div role="status" className="space-y-1 text-sm">
@@ -80,13 +85,15 @@ function ProjectMembers({ projectId }: { projectId: string }) {
             )}
           </form>
           <section>
-            <h2 className="mb-3 font-semibold">{t('项目成员')}</h2>
+            <h2 className="mb-3 font-semibold">{t(team ? '团队成员' : '项目成员')}</h2>
             <ul className="divide-y rounded-xl border bg-card">
               {roster.data.members.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
                   <span className="min-w-0 flex-1 break-all">{m.email}</span>
                   {m.owner ? (
-                    <span>{t('项目负责人')}</span>
+                    <span>{t(team ? '团队负责人' : '项目负责人')}</span>
+                  ) : team ? (
+                    <span>{t('成员')}</span>
                   ) : (
                     <>
                       <select
@@ -177,7 +184,7 @@ function ProjectMembers({ projectId }: { projectId: string }) {
 export function AcceptInvite({ token, email }: { token: string; email: string }) {
   const { t } = useI18n()
   const navigate = useNavigate()
-  const preview = useResource<{ name: string }>(
+  const preview = useResource<{ name: string; kind: 'project' | 'team' }>(
     '/cloud/invitations/preview',
     email,
     JSON.stringify({ invitation: token }),
@@ -188,11 +195,16 @@ export function AcceptInvite({ token, email }: { token: string; email: string })
     setBusy(true)
     setError(undefined)
     try {
-      const result = await api<{ projectId: string }>('/cloud/invitations/accept', {
-        method: 'POST',
-        body: JSON.stringify({ invitation: token }),
+      const result = await api<{ projectId: string } | { teamId: string }>(
+        '/cloud/invitations/accept',
+        {
+          method: 'POST',
+          body: JSON.stringify({ invitation: token }),
+        },
+      )
+      navigate('teamId' in result ? '/teams/' + result.teamId : '/projects/' + result.projectId, {
+        replace: true,
       })
-      navigate('/projects/' + result.projectId, { replace: true })
     } catch (e) {
       setError(asError(e))
       setBusy(false)
@@ -200,7 +212,9 @@ export function AcceptInvite({ token, email }: { token: string; email: string })
   }
   return (
     <section className="mx-auto mt-12 max-w-md space-y-4 rounded-xl border bg-card p-6">
-      <h1 className="text-xl font-semibold">{t('项目邀请')}</h1>
+      <h1 className="text-xl font-semibold">
+        {t(preview?.data?.kind === 'team' ? '团队邀请' : preview?.data ? '项目邀请' : '邀请')}
+      </h1>
       {!preview?.data ? (
         <Feedback error={preview?.error} />
       ) : token ? (
@@ -208,6 +222,11 @@ export function AcceptInvite({ token, email }: { token: string; email: string })
           <p className="text-sm">
             {t('以 {email} 的身份加入「{project}」', { email, project: preview.data.name })}
           </p>
+          {preview.data.kind === 'team' && (
+            <p className="text-sm text-muted-foreground">
+              {t('加入团队后可创建项目。访问其他私有项目需单独邀请。')}
+            </p>
+          )}
           <Button onClick={accept} disabled={busy}>
             {t('接受邀请')}
           </Button>

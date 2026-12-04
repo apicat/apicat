@@ -36,12 +36,34 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = pool.Exec(ctx, schema); err != nil {
+	if err = applySchema(ctx, pool); err != nil {
 		pool.Close()
 		return nil, err
 	}
 	return &Store{pool}, nil
 }
+
+// Record an applied schema in the same transaction as its DDL. Restarts then
+// avoid taking table locks on memberships and invitations used by live requests.
+func applySchema(ctx context.Context, pool *pgxpool.Pool) error {
+	digest := sha256.Sum256([]byte(schema))
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		// Concurrent first starts must serialize creation of the migration table itself.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('apicat.cloud.schema')::bigint)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS cloud_applied_schemas (digest bytea PRIMARY KEY)"); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, "INSERT INTO cloud_applied_schemas(digest) VALUES($1) ON CONFLICT DO NOTHING", digest[:])
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, schema)
+		return err
+	})
+}
+
 func (s *Store) Close() { s.pool.Close() }
 
 type account struct {
@@ -51,6 +73,8 @@ type account struct {
 type projectInfo struct {
 	ID                  string     `json:"id"`
 	Name                string     `json:"name"`
+	TeamID              *string    `json:"teamId,omitempty"`
+	TeamName            *string    `json:"teamName,omitempty"`
 	Visibility          string     `json:"visibility"`
 	Revision            int64      `json:"revision"`
 	CanReadHistory      bool       `json:"canReadHistory"`
@@ -149,16 +173,23 @@ func validVisibility(value string) bool {
 	return value == "private" || value == "public"
 }
 
-func (s *Store) create(ctx context.Context, user, name, visibility string) (projectInfo, error) {
+func (s *Store) create(ctx context.Context, user, name, visibility string, teamID *string) (projectInfo, error) {
 	if visibility == "" {
 		visibility = "private"
 	}
-	p := projectInfo{Name: strings.TrimSpace(name), Visibility: visibility, CanPublish: true, CanManage: true, CanReadHistory: true}
-	if p.Name == "" || len(p.Name) > 180 || !validVisibility(visibility) {
+	p := projectInfo{TeamID: teamID, Name: strings.TrimSpace(name), Visibility: visibility, CanPublish: true, CanManage: true, CanReadHistory: true}
+	if p.Name == "" || len(p.Name) > 180 || !validVisibility(visibility) || (teamID != nil && !projectID.MatchString(*teamID)) {
 		return p, errInvalid
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, "INSERT INTO cloud_projects(workspace_id,name,owner_id,visibility) SELECT id,$2,$1,$3 FROM cloud_workspaces WHERE owner_id=$1 RETURNING id", user, p.Name, visibility).Scan(&p.ID)
+		err := tx.QueryRow(ctx, `INSERT INTO cloud_projects(workspace_id,name,owner_id,visibility)
+ SELECT w.id,$2,$1,$3 FROM cloud_workspaces w
+ WHERE ($4::uuid IS NULL AND w.kind='personal' AND w.owner_id=$1)
+ OR (w.id=$4 AND w.kind='team' AND EXISTS (SELECT 1 FROM cloud_team_members m WHERE m.team_id=w.id AND m.user_id=$1))
+ RETURNING id`, user, p.Name, visibility, teamID).Scan(&p.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errTeamDenied
+		}
 		if err != nil {
 			return uniqueError(err)
 		}
@@ -168,8 +199,9 @@ func (s *Store) create(ctx context.Context, user, name, visibility string) (proj
 	return p, err
 }
 
-const projectSelect = `SELECT p.id,p.name,p.visibility,p.revision,m.user_id IS NOT NULL,coalesce(p.owner_id=$1,false),coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1 AND r.restored_from IS NULL,false)
+const projectSelect = `SELECT p.id,p.name,tm.team_id,CASE WHEN tm.user_id IS NOT NULL THEN w.name END,p.visibility,p.revision,m.user_id IS NOT NULL,coalesce(p.owner_id=$1,false),coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1 AND r.restored_from IS NULL,false)
  FROM cloud_projects p JOIN cloud_workspaces w ON p.workspace_id=w.id
+ LEFT JOIN cloud_team_members tm ON tm.team_id=w.id AND tm.user_id=$1
  LEFT JOIN cloud_members m ON m.project_id=p.id AND m.user_id=$1
  LEFT JOIN cloud_revisions r ON r.project_id=p.id AND r.revision=p.revision`
 
@@ -177,7 +209,7 @@ const workspaceAccess = `m.user_id IS NOT NULL OR w.owner_id=$1`
 
 func scanProject(row pgx.Row) (projectInfo, error) {
 	var p projectInfo
-	err := row.Scan(&p.ID, &p.Name, &p.Visibility, &p.Revision, &p.CanReadHistory, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
+	err := row.Scan(&p.ID, &p.Name, &p.TeamID, &p.TeamName, &p.Visibility, &p.Revision, &p.CanReadHistory, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
 	return p, err
 }
 func (s *Store) list(ctx context.Context, user string) ([]projectInfo, error) {

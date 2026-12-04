@@ -61,3 +61,19 @@ ALTER TABLE cloud_revisions ADD COLUMN IF NOT EXISTS restored_from bigint
 
 ALTER TABLE cloud_projects ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'private'
     CHECK (visibility IN ('private', 'public'));
+
+-- All workspaces created before team support are personal.
+ALTER TABLE cloud_workspaces ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'personal'
+    CHECK (kind IN ('personal', 'team'));
+CREATE UNIQUE INDEX IF NOT EXISTS cloud_personal_workspace ON cloud_workspaces(owner_id) WHERE kind='personal';
+CREATE TABLE IF NOT EXISTS cloud_team_members (
+    team_id uuid NOT NULL REFERENCES cloud_workspaces,
+    user_id uuid NOT NULL REFERENCES cloud_users,
+    PRIMARY KEY (team_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS cloud_team_members_user ON cloud_team_members(user_id);
+
+ALTER TABLE cloud_invitations ADD COLUMN IF NOT EXISTS team_id uuid REFERENCES cloud_workspaces
+    CHECK (num_nonnulls(project_id, team_id)=1);
+ALTER TABLE cloud_invitations ALTER COLUMN project_id DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS cloud_team_invited_email ON cloud_invitations(team_id,email);

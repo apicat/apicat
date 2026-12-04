@@ -28,6 +28,23 @@ func TestPrivatePublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	t.Run("restart during an invitation", func(t *testing.T) {
+		tx, err := store.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if _, err := tx.Exec(ctx, "LOCK TABLE cloud_invitations IN ROW EXCLUSIVE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		start, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		other, err := Open(start, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other.Close()
+	})
 	objects := NewObjects(os.Getenv("APICAT_TEST_S3_ENDPOINT"), "us-east-1", os.Getenv("APICAT_TEST_S3_BUCKET"), os.Getenv("APICAT_TEST_S3_ACCESS_KEY"), os.Getenv("APICAT_TEST_S3_SECRET_KEY"))
 	handler, err := Handler(store, objects, true, false)
 	if err != nil {
@@ -223,6 +240,7 @@ func TestPrivatePublication(t *testing.T) {
 		body, _ := io.ReadAll(w.Result().Body)
 		t.Fatalf("cross-site write: %d %s", w.Code, body)
 	}
+	testTeamWorkspaces(t, request, reader, author, viewer, outsider)
 	testProjectVisibility(t, handler, request, reader, author, viewer, outsider)
 	testRevisionHistory(t, store, objects, request, owner, reader, author, viewer, outsider)
 	t.Run("CLI pull collaboration", func(t *testing.T) { testPullCollaboration(t, handler, store, owner, reader) })

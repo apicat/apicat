@@ -12,11 +12,11 @@ import (
 func testRevisionHistory(t *testing.T, store *Store, objects *Objects, request func(string, string, string, any, int) []byte, owner, reader account, author, viewer, outsider string) {
 	t.Helper()
 	ctx := t.Context()
-	p, err := store.create(ctx, owner.ID, "History", "private")
+	p, err := store.create(ctx, owner.ID, "History", "private", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := store.invite(ctx, p.ID, reader.Email)
+	code, err := store.invite(ctx, invitationTarget{ProjectID: &p.ID}, reader.Email)
 	if err != nil {
 		t.Fatal(err)
 	}

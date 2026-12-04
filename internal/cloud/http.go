@@ -66,6 +66,8 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 			status, key = 401, "请登录或检查邮箱和密码"
 		case errors.Is(err, errInvitation):
 			status, key = 403, "邀请无效、已过期或与当前邮箱不符"
+		case errors.Is(err, errTeamDenied):
+			status, key = 404, "团队不存在或无权访问"
 		case errors.Is(err, errDenied):
 			status, key = 404, "项目不存在或无权访问"
 		case errors.Is(err, errExists):
@@ -107,6 +109,12 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 		}
 		return c.JSON(200, map[string]any{"account": a, "registration": registration})
 	})
+	e.GET("/api/cloud/teams", s.teams)
+	e.POST("/api/cloud/teams", s.teams)
+	e.GET("/api/cloud/teams/:team", s.team)
+	e.GET("/api/cloud/teams/:team/members", s.members)
+	e.POST("/api/cloud/teams/:team/invitations", s.invite)
+	e.DELETE("/api/cloud/teams/:team/invitations/:invite", s.revokeInvitation)
 	e.GET("/api/cloud/projects", s.projects)
 	e.POST("/api/cloud/projects", s.projects)
 	e.GET("/api/cloud/projects/:id", s.project)
@@ -127,7 +135,7 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.GET("/api/cloud/projects/:id/operations", s.readOperations)
 	e.GET("/api/cloud/projects/:id/operations/:route", s.readOperations)
 	e.GET("/assets/*", echo.WrapHandler(http.FileServer(http.FS(assets))))
-	for _, route := range []string{"/", "/login", "/invite", "/projects/:id/members", "/projects/:id", "/projects/:id/endpoints/:operationId", "/projects/:id/components",
+	for _, route := range []string{"/", "/login", "/invite", "/teams", "/teams/:team", "/teams/:team/members", "/projects/:id/members", "/projects/:id", "/projects/:id/endpoints/:operationId", "/projects/:id/components",
 		"/projects/:id/history", "/projects/:id/revisions/:revision", "/projects/:id/revisions/:revision/endpoints/:operationId", "/projects/:id/revisions/:revision/components"} {
 		e.GET(route, func(c *echo.Context) error { return c.HTMLBlob(200, index) })
 	}
@@ -205,11 +213,14 @@ func (s *service) projects(c *echo.Context) error {
 		}
 		return c.JSON(200, items)
 	}
-	var input struct{ Name, Visibility string }
+	var input struct {
+		Name, Visibility string
+		TeamID           *string `json:"teamId"`
+	}
 	if err := decode(c, &input, 2048); err != nil {
 		return err
 	}
-	p, err := s.store.create(ctx, a.ID, input.Name, input.Visibility)
+	p, err := s.store.create(ctx, a.ID, input.Name, input.Visibility, input.TeamID)
 	if err != nil {
 		return err
 	}

@@ -27,11 +27,25 @@ type membershipList struct {
 	Invitations []pendingInvitation `json:"invitations"`
 }
 
-func (s *Store) members(ctx context.Context, project string) (membershipList, error) {
+// Exactly one ID identifies an invitation's destination.
+type invitationTarget struct {
+	ProjectID *string `json:"projectId,omitempty"`
+	TeamID    *string `json:"teamId,omitempty"`
+}
+
+func (s *Store) members(ctx context.Context, target invitationTarget) (membershipList, error) {
 	var out membershipList
-	rows, err := s.pool.Query(ctx, `SELECT u.id,u.email,m.can_publish,p.owner_id=u.id FROM cloud_members m
+	id := target.ProjectID
+	query := `SELECT u.id,u.email,m.can_publish,p.owner_id=u.id FROM cloud_members m
  JOIN cloud_users u ON u.id=m.user_id JOIN cloud_projects p ON p.id=m.project_id
- WHERE m.project_id=$1 ORDER BY p.owner_id=u.id DESC,u.email`, project)
+ WHERE m.project_id=$1 ORDER BY p.owner_id=u.id DESC,u.email`
+	if target.TeamID != nil {
+		id = target.TeamID
+		query = `SELECT u.id,u.email,false,w.owner_id=u.id FROM cloud_team_members m
+ JOIN cloud_users u ON u.id=m.user_id JOIN cloud_workspaces w ON w.id=m.team_id
+ WHERE m.team_id=$1 ORDER BY w.owner_id=u.id DESC,u.email`
+	}
+	rows, err := s.pool.Query(ctx, query, id)
 	if err != nil {
 		return out, err
 	}
@@ -44,7 +58,7 @@ func (s *Store) members(ctx context.Context, project string) (membershipList, er
 		return out, err
 	}
 	rows, err = s.pool.Query(ctx, `SELECT id,email,expires_at FROM cloud_invitations
- WHERE project_id=$1 AND accepted_at IS NULL AND expires_at>now() ORDER BY email`, project)
+ WHERE (project_id=$1 OR team_id=$2) AND accepted_at IS NULL AND expires_at>now() ORDER BY email`, target.ProjectID, target.TeamID)
 	if err != nil {
 		return out, err
 	}
@@ -55,31 +69,41 @@ func (s *Store) members(ctx context.Context, project string) (membershipList, er
 	})
 	return out, err
 }
-func (s *Store) invite(ctx context.Context, project, email string) (string, error) {
+func (s *Store) invite(ctx context.Context, target invitationTarget, email string) (string, error) {
 	email, err := normalizeEmail(email)
 	if err != nil {
 		return "", err
 	}
 	token := rand.Text()
 	digest := sha256.Sum256([]byte(token))
-	tag, err := s.pool.Exec(ctx, `INSERT INTO cloud_invitations(project_id,email,digest,expires_at)
+	id := target.ProjectID
+	duplicateKey := "该用户已是项目成员"
+	query := `INSERT INTO cloud_invitations(project_id,email,digest,expires_at)
  SELECT $1,$2,$3,now()+interval '7 days'
  WHERE NOT EXISTS(SELECT 1 FROM cloud_members m JOIN cloud_users u ON u.id=m.user_id WHERE m.project_id=$1 AND u.email=$2)
- ON CONFLICT(project_id,email) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at,accepted_at=NULL`, project, email, digest[:])
+ ON CONFLICT(project_id,email) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at,accepted_at=NULL`
+	if target.TeamID != nil {
+		id, duplicateKey = target.TeamID, "该用户已是团队成员"
+		query = `INSERT INTO cloud_invitations(team_id,email,digest,expires_at)
+ SELECT $1,$2,$3,now()+interval '7 days'
+ WHERE NOT EXISTS(SELECT 1 FROM cloud_team_members m JOIN cloud_users u ON u.id=m.user_id WHERE m.team_id=$1 AND u.email=$2)
+ ON CONFLICT(team_id,email) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at,accepted_at=NULL`
+	}
+	tag, err := s.pool.Exec(ctx, query, id, email, digest[:])
 	if err != nil {
 		return "", err
 	}
 	if tag.RowsAffected() == 0 {
-		return "", fail(409, "该用户已是项目成员", nil)
+		return "", fail(409, duplicateKey, nil)
 	}
 	return token, nil
 }
-func (s *Store) accept(ctx context.Context, user account, token string) (string, error) {
+func (s *Store) accept(ctx context.Context, user account, token string) (invitationTarget, error) {
 	digest := sha256.Sum256([]byte(token))
-	var project string
+	var target invitationTarget
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var accepted bool
-		err := tx.QueryRow(ctx, `SELECT project_id,accepted_at IS NOT NULL FROM cloud_invitations WHERE digest=$1 AND email=$2 AND expires_at>now() FOR UPDATE`, digest[:], user.Email).Scan(&project, &accepted)
+		err := tx.QueryRow(ctx, `SELECT project_id,team_id,accepted_at IS NOT NULL FROM cloud_invitations WHERE digest=$1 AND email=$2 AND expires_at>now() FOR UPDATE`, digest[:], user.Email).Scan(&target.ProjectID, &target.TeamID, &accepted)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errInvitation
 		}
@@ -91,13 +115,19 @@ func (s *Store) accept(ctx context.Context, user account, token string) (string,
 		if accepted {
 			return nil
 		}
-		if _, err = tx.Exec(ctx, "INSERT INTO cloud_members(project_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING", project, user.ID); err != nil {
+		id := target.ProjectID
+		insert := "INSERT INTO cloud_members(project_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING"
+		if target.TeamID != nil {
+			id = target.TeamID
+			insert = "INSERT INTO cloud_team_members(team_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING"
+		}
+		if _, err = tx.Exec(ctx, insert, id, user.ID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "UPDATE cloud_invitations SET accepted_at=now() WHERE digest=$1", digest[:])
 		return err
 	})
-	return project, err
+	return target, err
 }
 func (s *Store) removeMember(ctx context.Context, project, user string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -125,19 +155,25 @@ func (s *Store) setPublish(ctx context.Context, project, user string, allow bool
 	return nil
 }
 
-func (s *Store) invitedProject(ctx context.Context, user account, token string) (string, error) {
+type invitationPreview struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+func (s *Store) invitationPreview(ctx context.Context, user account, token string) (invitationPreview, error) {
 	digest := sha256.Sum256([]byte(token))
-	var name string
-	err := s.pool.QueryRow(ctx, `SELECT p.name FROM cloud_invitations i JOIN cloud_projects p ON p.id=i.project_id
- WHERE i.digest=$1 AND i.email=$2 AND i.expires_at>now()`, digest[:], user.Email).Scan(&name)
+	var preview invitationPreview
+	err := s.pool.QueryRow(ctx, `SELECT coalesce(p.name,w.name), CASE WHEN i.team_id IS NULL THEN 'project' ELSE 'team' END
+ FROM cloud_invitations i LEFT JOIN cloud_projects p ON p.id=i.project_id LEFT JOIN cloud_workspaces w ON w.id=i.team_id
+ WHERE i.digest=$1 AND i.email=$2 AND i.expires_at>now()`, digest[:], user.Email).Scan(&preview.Name, &preview.Kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = errInvitation
 	}
-	return name, err
+	return preview, err
 }
 
-func (s *Store) revokeInvitation(ctx context.Context, project, invitation string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM cloud_invitations WHERE id=$1 AND project_id=$2 AND accepted_at IS NULL", invitation, project)
+func (s *Store) revokeInvitation(ctx context.Context, target invitationTarget, invitation string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM cloud_invitations WHERE id=$1 AND (project_id=$2 OR team_id=$3) AND accepted_at IS NULL", invitation, target.ProjectID, target.TeamID)
 	if err != nil {
 		return err
 	}

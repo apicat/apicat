@@ -85,7 +85,7 @@ components:
 		t.Fatalf("first publication: %+v %v", p, err)
 	}
 	run(a, "already bound", "create", "Already bound")
-	invite, err := store.invite(ctx, p.ID, member.Email)
+	invite, err := store.invite(ctx, invitationTarget{ProjectID: &p.ID}, member.Email)
 	if err != nil {
 		t.Fatal(err)
 	}

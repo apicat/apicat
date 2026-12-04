@@ -178,6 +178,14 @@ apicat-cli publish
 
 Run `pull --continue` only when prompted. It validates the merged document and records the revision you reviewed. For example, after pulling revision 5 onto revision 4, the next publish requires the server to still be at revision 5. If someone has published revision 6, pull again. The server checks both the revision and publishing permission on every publish.
 
+### Team workspaces
+
+Open **My teams** after signing in to create a team. On the team page, open **Manage team members**, enter an email address and share the invitation link. Links expire after seven days. Issuing a new link for the same email replaces the previous one. The team owner can revoke pending invitations. Invited users can register with the matching email when open registration is disabled.
+
+Members can create projects on the team page and become the owners of those projects. Team members can browse public team projects. Access to another member’s private project requires a separate project invitation, which grants read access by default. Team owners can read the latest documentation for projects they do not belong to under **Other team projects**. Revision history and publishing follow project membership and publishing permissions.
+
+The **My projects** page and `apicat-cli create` create projects in your personal workspace. To publish to a team project, create it on the team page and use the `apicat-cli bind` command shown on its project page.
+
 ### Members and dependency documentation
 
 From the project page, the owner can open **Manage members**, enter an email, and share the invitation link. Invitees sign in or register with that email and accept to gain read access. An active invitation allows registration even when public registration is closed. Links expire after seven days. Generating a replacement link or revoking a pending invitation invalidates the old link. Owners can grant or revoke publishing rights and remove members. Subsequent browser and CLI requests check the current membership.
@@ -201,7 +209,7 @@ Members with publish access can choose **Restore** on an earlier revision. For e
 
 ## Roadmap
 
-- **Collaboration** — team workspaces and project grouping
+- **Collaboration** — team project transfers and CLI workspace selection
 - **Agent-native access** — API discovery/search, MCP server for Claude Code / Cursor and friends
 
 ## v3 rewrite

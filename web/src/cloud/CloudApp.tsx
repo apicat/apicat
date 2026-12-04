@@ -5,15 +5,16 @@ import {
   Navigate,
   Route,
   Routes,
-  useNavigate,
   useLocation,
   useParams,
   useSearchParams,
 } from 'react-router-dom'
-import { BookOpen, ChevronRight, Globe, History, LockKeyhole, Plus, Search } from 'lucide-react'
+import { BookOpen, Globe, History, LockKeyhole, Search } from 'lucide-react'
 import { Feedback, useResource } from './resources'
+import { Projects, type Project } from './Projects'
+import { Teams, TeamPage } from './Teams'
 import { RevisionHistory } from './RevisionHistory'
-import { ProjectVisibility, type Visibility } from './ProjectVisibility'
+import { ProjectVisibility } from './ProjectVisibility'
 import { documentPath } from '@/lib/utils'
 import { Members, AcceptInvite } from './Members'
 import { Brand } from '@/components/brand'
@@ -28,16 +29,6 @@ import { asError, MessageError, useI18n } from '@/lib/i18n'
 import type { APIDoc, Endpoint } from '@/lib/types'
 
 type Session = { account: { email: string } | null; registration: boolean }
-type Project = {
-  id: string
-  name: string
-  revision: number
-  visibility: Visibility
-  canReadHistory: boolean
-  canManage: boolean
-  canPublish: boolean
-  publishedAt?: string
-}
 const send = (data: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(data) })
 
 function Login({ registration, invitation }: { registration: boolean; invitation?: string }) {
@@ -96,83 +87,6 @@ function Login({ registration, invitation }: { registration: boolean; invitation
         >
           {t(signup ? '已有账号，去登录' : '创建账号')}
         </Button>
-      )}
-    </section>
-  )
-}
-function Projects() {
-  const { t } = useI18n()
-  const list = useResource<Project[]>('/cloud/projects')
-  const navigate = useNavigate()
-  const [error, setError] = useState<Error>()
-  const [busy, setBusy] = useState(false)
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError(undefined)
-    setBusy(true)
-    try {
-      const project = await api<Project>(
-        '/cloud/projects',
-        send(Object.fromEntries(new FormData(event.currentTarget))),
-      )
-      navigate('/projects/' + project.id)
-    } catch (e) {
-      setError(asError(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <section className="mx-auto max-w-4xl space-y-6">
-      <h1 className="text-3xl font-semibold">{t('我的项目')}</h1>
-      <form
-        onSubmit={create}
-        className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-5"
-      >
-        <label className="grid flex-1 gap-2 text-sm">
-          {t('项目名称')}
-          <Input name="name" required maxLength={180} />
-        </label>
-        <label className="grid gap-2 text-sm">
-          {t('项目可见性')}
-          <select
-            name="visibility"
-            defaultValue="private"
-            className="h-9 rounded-md border bg-background px-3"
-          >
-            <option value="private">{t('私有项目')}</option>
-            <option value="public">{t('公开项目')}</option>
-          </select>
-        </label>
-        <Button disabled={busy}>
-          <Plus size={16} />
-          {t('创建项目')}
-        </Button>
-        {error && <Feedback error={error} />}
-      </form>
-      {!list?.data ? (
-        <Feedback error={list?.error} />
-      ) : list.data.length === 0 ? (
-        <p className="text-muted-foreground">{t('尚无项目')}</p>
-      ) : (
-        <ul className="divide-y rounded-xl border bg-card">
-          {list.data.map((p) => (
-            <li key={p.id}>
-              <Link className="flex items-center gap-3 p-4 hover:bg-hover" to={'/projects/' + p.id}>
-                {p.visibility === 'public' ? (
-                  <Globe size={16} aria-label={t('公开项目')} />
-                ) : (
-                  <LockKeyhole size={16} aria-label={t('私有项目')} />
-                )}
-                <span className="flex-1 font-medium">{p.name}</span>
-                <span className="text-sm text-muted-foreground">
-                  {p.revision ? t('第 {revision} 版', { revision: p.revision }) : t('尚未发布')}
-                </span>
-                <ChevronRight size={16} />
-              </Link>
-            </li>
-          ))}
-        </ul>
       )}
     </section>
   )
@@ -317,6 +231,11 @@ function ProjectPage({ login }: { login?: ReactNode }) {
   const rawURL = window.location.origin + '/api/cloud/projects/' + project.id + '/raw/openapi'
   return (
     <section className="space-y-6">
+      {project.teamId && (
+        <Link className="text-sm text-muted-foreground underline" to={'/teams/' + project.teamId}>
+          {project.teamName}
+        </Link>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Link to={documentPath(project.id, revision)}>
           <h1 className="text-2xl font-semibold">{project.name}</h1>
@@ -423,6 +342,11 @@ function Workspace() {
             <Brand />
           </Link>
           <div className="ml-auto flex flex-wrap items-center gap-3">
+            {session?.data?.account && (
+              <Link className="text-sm hover:underline" to="/teams">
+                {t('我的团队')}
+              </Link>
+            )}
             <LanguageSwitcher />
             {session?.data?.account && (
               <Button variant="ghost" onClick={logout}>
@@ -447,6 +371,9 @@ function Workspace() {
             {session.data.account ? (
               <>
                 <Route path="/" element={<Projects />} />
+                <Route path="/teams" element={<Teams />} />
+                <Route path="/teams/:team" element={<TeamPage />} />
+                <Route path="/teams/:team/members" element={<Members />} />
                 <Route
                   path="/invite"
                   element={
