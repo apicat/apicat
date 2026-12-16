@@ -45,7 +45,7 @@ function Directory({ base, query, onSearch, index, onNavigate }: DirectoryProps)
   }, [])
   const { matches, groups } = index
   return (
-    <div className="flex min-h-0 flex-col gap-4">
+    <div className="flex min-h-0 min-w-0 flex-col gap-4">
       <div className="relative">
         <Search
           size={16}
@@ -92,23 +92,27 @@ function Directory({ base, query, onSearch, index, onNavigate }: DirectoryProps)
         )}
         {groups.map(({ name, items }) => (
           <details key={name + Boolean(query.trim())} open>
-            <summary className="cloud-summary">
+            <summary className="cloud-summary" title={name}>
               <ChevronDown size={14} />
-              <span className="flex-1 break-words">{name}</span>
+              <span className="min-w-0 flex-1 truncate">{name}</span>
               <span className="text-xs font-normal text-muted-foreground">{items.length}</span>
             </summary>
-            {items.map((ep) => (
-              <Link
-                key={ep.RouteID}
-                className="nav-item flex items-start gap-2.5 rounded-md px-2 py-2 hover:bg-hover"
-                aria-current={operationId === ep.RouteID ? 'page' : undefined}
-                to={base + '/endpoints/' + ep.RouteID}
-                onClick={onNavigate}
-              >
-                <Method method={ep.Method} />
-                <span className="min-w-0 break-words">{ep.Summary || ep.Path}</span>
-              </Link>
-            ))}
+            {items.map((ep) => {
+              const label = ep.Summary?.trim() || ep.Path
+              return (
+                <Link
+                  key={ep.RouteID}
+                  className="nav-item flex items-center gap-2.5 rounded-md px-2 py-2 hover:bg-hover"
+                  title={label}
+                  aria-current={operationId === ep.RouteID ? 'page' : undefined}
+                  to={base + '/endpoints/' + ep.RouteID}
+                  onClick={onNavigate}
+                >
+                  <Method method={ep.Method} />
+                  <span className="min-w-0 truncate">{label}</span>
+                </Link>
+              )
+            })}
           </details>
         ))}
         {matches.length > 0 && (
@@ -122,12 +126,13 @@ function Directory({ base, query, onSearch, index, onNavigate }: DirectoryProps)
               <Link
                 key={s.Name}
                 onClick={onNavigate}
-                className="nav-item flex items-center gap-2 rounded-md px-3 py-2 break-all hover:bg-hover"
+                className="nav-item flex items-center gap-2 rounded-md px-3 py-2 hover:bg-hover"
+                title={s.Name}
                 aria-current={schemaName === s.Name ? 'page' : undefined}
                 to={base + '/components?type=schemas&name=' + encodeURIComponent(s.Name)}
               >
                 <Boxes size={15} className="shrink-0" />
-                {s.Name}
+                <span className="min-w-0 truncate">{s.Name}</span>
               </Link>
             ))}
           </details>

@@ -200,7 +200,8 @@ function Sidebar({
           return (
             <div key={key} className="mb-1">
               <button
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-[13px] text-secondary-text hover:bg-hover"
+                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-[13px] text-secondary-text hover:bg-hover [&_svg]:shrink-0"
+                title={g.Tag.Name}
                 aria-expanded={!!open}
                 onClick={() => toggle(key)}
               >
@@ -244,12 +245,13 @@ function Sidebar({
           return (
             <div key={key}>
               <button
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-[13px] text-secondary-text hover:bg-hover"
+                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-[13px] text-secondary-text hover:bg-hover [&_svg]:shrink-0"
+                title={g.Title}
                 aria-expanded={!!open}
                 onClick={() => toggle(key)}
               >
                 {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <span>{g.Title}</span>
+                <span className="truncate">{g.Title}</span>
                 <span className="ml-auto text-muted-foreground">
                   {number(g.Definitions.length)}
                 </span>
@@ -258,6 +260,7 @@ function Sidebar({
                 g.Definitions.map((d) => (
                   <Link
                     key={d.Name}
+                    title={d.Name}
                     onClick={close}
                     className="ml-5 block truncate rounded px-3 py-2 font-mono text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                     to={`/components?type=${g.Kind}&name=${encodeURIComponent(d.Name)}`}
