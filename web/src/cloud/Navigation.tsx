@@ -97,7 +97,7 @@ export function Navigation({ email, logout }: { email?: string; logout: () => vo
   return (
     <header className={cn('relative z-10', email && 'border-b bg-card')}>
       <div className="cloud-width flex h-16 items-center gap-3 max-[365px]:gap-1 sm:h-[68px] sm:gap-6">
-        <Link to="/" className="flex shrink-0 items-center gap-2" aria-label={t('apicat 首页')}>
+        <Link to="/" className="shrink-0" aria-label={t('apicat 首页')}>
           <span className={email ? 'hidden sm:block' : ''}>
             <Brand />
           </span>
@@ -106,14 +106,6 @@ export function Navigation({ email, logout }: { email?: string; logout: () => vo
               <Brand compact />
             </span>
           )}
-          <span
-            className={cn(
-              'text-[17px] font-medium tracking-tight text-muted-foreground',
-              email && 'hidden md:inline',
-            )}
-          >
-            Cloud
-          </span>
         </Link>
         {email && (
           <nav
