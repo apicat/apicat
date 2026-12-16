@@ -138,7 +138,11 @@ If you explicitly choose a spec directory inside your project, the skill also cr
 | `APICAT_OPEN_REGISTRATION` | Set to `true` to allow registration, including initial account setup. Defaults to closed |
 | `APICAT_LISTEN`, `APICAT_COOKIE_SECURE` | Defaults to `127.0.0.1:20318` and secure cookies. Set the cookie option to `false` for local HTTP development only |
 
-Set the environment variables and start `go run ./cmd/apicat-server`. Register, sign in and create a project in the browser. Run these commands from the root of your local project, using the binding command shown on the project page.
+For local development, copy [`.env.example`](.env.example) to `.env` in the repository root and edit the database and storage settings. The example enables registration and allows cookies over local HTTP. Git ignores the root `.env` file.
+
+Run `go run ./cmd/apicat-server` from the repository root. At startup the server reads an optional `.env` from its working directory. Existing environment variables take precedence. Restart the server after editing the file.
+
+Register, sign in and create a project in the browser. Run these commands from the root of your local project, using the binding command shown on the project page.
 
 ```bash
 apicat-cli login http://127.0.0.1:20318 you@example.com

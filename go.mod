@@ -8,6 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.88.3
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/jackc/pgx/v5 v5.7.6
+	github.com/joho/godotenv v1.5.1
 	github.com/labstack/echo/v5 v5.4.2
 	github.com/pb33f/libopenapi v0.37.0
 	github.com/pmezard/go-difflib v1.0.0

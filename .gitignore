@@ -3,6 +3,9 @@
 /apicat-server
 *.exe
 
+# Local Cloud server credentials
+/.env
+
 # Go test & coverage artifacts
 *.test
 *.out

@@ -138,7 +138,11 @@ cp -r skills/apicat-spec .claude/skills/
 | `APICAT_OPEN_REGISTRATION` | 设为 `true` 允许注册，默认关闭。首次部署时开启以创建账号 |
 | `APICAT_LISTEN`、`APICAT_COOKIE_SECURE` | 默认监听 `127.0.0.1:20318` 并使用安全 Cookie。仅在本机 HTTP 开发时将 Cookie 选项设为 `false` |
 
-设置环境变量后运行 `go run ./cmd/apicat-server`。在浏览器注册、登录并创建项目，然后在本地项目根目录执行以下命令。绑定命令可从项目页面复制。
+本地开发时，将仓库根目录的 [`.env.example`](.env.example) 复制为 `.env`，按需修改数据库和对象存储配置。示例配置开启了公开注册，并允许在本机通过 HTTP 使用 Cookie。Git 会忽略根目录的 `.env`。
+
+在仓库根目录运行 `go run ./cmd/apicat-server`。服务端启动时会读取当前工作目录下的 `.env`，已有环境变量优先。修改文件后需重启服务端。直接使用环境变量时可省略此文件。
+
+在浏览器注册、登录并创建项目，然后在本地项目根目录执行以下命令。绑定命令可从项目页面复制。
 
 ```bash
 apicat-cli login http://127.0.0.1:20318 you@example.com
