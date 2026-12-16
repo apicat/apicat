@@ -15,15 +15,11 @@ import {
 } from '@/components/ui/dialog'
 import { api } from '@/lib/api'
 import { asError, useI18n } from '@/lib/i18n'
-import { Feedback, useResource } from './resources'
+import { Feedback, useTeamOptions } from './resources'
 
 function WorkspacePicker() {
   const { t } = useI18n()
-  const result = useResource<{ id: string; name: string }[]>('/cloud/teams')
-  const counts = new Map<string, number>()
-  for (const team of result?.data ?? []) {
-    counts.set(team.name, (counts.get(team.name) ?? 0) + 1)
-  }
+  const { teams, error } = useTeamOptions()
   return (
     <>
       <label className="grid gap-2 font-medium">
@@ -33,14 +29,14 @@ function WorkspacePicker() {
           className="h-10 w-full min-w-0 rounded-md border bg-card px-3 font-normal"
         >
           <option value="">{t('个人工作区')}</option>
-          {result?.data?.map((team) => (
+          {teams?.map((team) => (
             <option value={team.id} key={team.id}>
-              {counts.get(team.name) === 1 ? team.name : team.name + ' · ' + team.id.slice(0, 8)}
+              {team.label}
             </option>
           ))}
         </select>
       </label>
-      {result?.error && <Feedback error={result.error} />}
+      {error && <Feedback error={error} />}
     </>
   )
 }

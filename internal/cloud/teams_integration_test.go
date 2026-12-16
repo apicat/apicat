@@ -32,7 +32,7 @@ func testTeamWorkspaces(t *testing.T, request func(string, string, string, any, 
 	request("POST", "/projects", outsider, projectInput, 404)
 	var p projectInfo
 	decode(request("POST", "/projects", author, projectInput, 201), &p)
-	if !p.CanManage || p.Visibility != "private" || p.TeamID == nil || *p.TeamID != team.ID {
+	if !p.CanManage || !p.CanMove || p.Visibility != "private" || p.TeamID == nil || *p.TeamID != team.ID {
 		t.Fatalf("created project: %+v", p)
 	}
 	projectPath := "/projects/" + p.ID
@@ -192,8 +192,20 @@ func testConcurrentTeamRemoval(t *testing.T, store *Store, owner, departing acco
 	if err != nil {
 		t.Fatal(err)
 	}
+	personal, err := store.create(ctx, departing.ID, "Moving", "private", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	start := make(chan struct{})
-	done := make(chan error, 3)
+	done := make(chan error, 4)
+	go func() {
+		<-start
+		err := store.moveProject(ctx, departing.ID, personal.ID, nil, team.ID)
+		if errors.Is(err, errTeamDenied) {
+			err = nil
+		}
+		done <- err
+	}()
 	go func() {
 		<-start
 		_, err := store.create(ctx, departing.ID, "New", "private", &team.ID)
@@ -223,7 +235,7 @@ func testConcurrentTeamRemoval(t *testing.T, store *Store, owner, departing acco
 	if err := store.removeTeamMember(ctx, owner.ID, team.ID, departing.ID); err != nil {
 		t.Error(err)
 	}
-	for range 3 {
+	for range 4 {
 		if err := <-done; err != nil {
 			t.Error(err)
 		}

@@ -43,6 +43,7 @@ export type Project = {
   visibility: Visibility
   canReadHistory: boolean
   canManage: boolean
+  canMove: boolean
   canPublish: boolean
   publishedAt?: string
 }

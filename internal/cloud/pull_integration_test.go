@@ -266,4 +266,22 @@ components:
 	if err != nil || current.Revision != 1 {
 		t.Fatalf("after publication retry: %+v %v", current, err)
 	}
+
+	// The original checkout remains bound across both kinds of workspace move.
+	if err := store.moveProject(ctx, owner.ID, target.ID, nil, team.ID); err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.createTeam(ctx, owner.ID, "CLI Platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.moveProject(ctx, owner.ID, target.ID, &team.ID, next.ID); err != nil {
+		t.Fatal(err)
+	}
+	write(retry, "openapi.yaml", strings.Replace(doc, "'1'", "'2'", 1))
+	run(retry, "", "publish")
+	current, err = store.project(ctx, owner.ID, target.ID)
+	if err != nil || current.Revision != 2 || current.TeamID == nil || *current.TeamID != next.ID {
+		t.Fatalf("original binding after workspace moves: %+v %v", current, err)
+	}
 }

@@ -47,6 +47,27 @@ func (s *service) team(c *echo.Context) error {
 	return c.JSON(200, map[string]any{"team": team, "projects": projects})
 }
 
+func (s *service) moveProject(c *echo.Context) error {
+	a, p, err := s.access(c)
+	if err != nil {
+		return err
+	}
+	if !p.CanMove {
+		return fail(403, "只有当前工作区的负责人可以转移项目", nil)
+	}
+	var input struct {
+		ExpectedTeamID *string `json:"expectedTeamId"`
+		TeamID         string  `json:"teamId"`
+	}
+	if err := decode(c, &input, 2048); err != nil {
+		return err
+	}
+	if err := s.store.moveProject(c.Request().Context(), a.ID, p.ID, input.ExpectedTeamID, input.TeamID); err != nil {
+		return err
+	}
+	return c.JSON(200, map[string]string{"teamId": input.TeamID})
+}
+
 func (s *service) ownership(c *echo.Context) error {
 	ctx := c.Request().Context()
 	a, err := s.store.identity(ctx, tokenFor(c))

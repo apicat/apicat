@@ -10,14 +10,66 @@ import (
 
 var errTeamDenied = errors.New("team not accessible")
 
-// Membership changes, project creation, ownership transfers and final publication
-// commits share the workspace row. Removing a team member takes an exclusive
-// NO KEY UPDATE lock so these operations check the grants after any removal.
-// Document reads and object storage operations do not take this lock.
-func lockTeamAccess(ctx context.Context, tx pgx.Tx, teamID, projectID *string) error {
-	_, err := tx.Exec(ctx, `SELECT id FROM cloud_workspaces WHERE kind='team'
- AND id=coalesce($1::uuid,(SELECT workspace_id FROM cloud_projects WHERE id=$2)) FOR SHARE`, teamID, projectID)
-	return err
+// Team member removal takes NO KEY UPDATE on the workspace. Check grants
+// after acquiring SHARE, and scope project writes to the returned workspace
+// so a concurrent move cannot leave them protected by the wrong team's lock.
+func lockWorkspace(ctx context.Context, tx pgx.Tx, teamID, projectID *string) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id FROM cloud_workspaces
+ WHERE id=coalesce($1::uuid,(SELECT workspace_id FROM cloud_projects WHERE id=$2)) FOR SHARE`, teamID, projectID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if teamID != nil {
+			return "", errTeamDenied
+		}
+		return "", errDenied
+	}
+	return id, err
+}
+
+// A nil expected team identifies the actor's personal workspace. Only the
+// workspace owner may move a project, even if someone else manages it.
+func (s *Store) moveProject(ctx context.Context, actor, project string, expected *string, team string) error {
+	if !projectID.MatchString(team) || (expected != nil && (!projectID.MatchString(*expected) || *expected == team)) {
+		return errInvalid
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Coordinate with member removal in both teams before locking the
+		// project. A concurrent ownership handover must finish before we
+		// check the project owner's membership in the destination.
+		if _, err := tx.Exec(ctx, `SELECT id FROM cloud_workspaces WHERE kind='team'
+ AND id IN ($1,$2) ORDER BY id FOR SHARE`, expected, team); err != nil {
+			return err
+		}
+		var owner string
+		err := tx.QueryRow(ctx, `SELECT owner_id FROM cloud_projects WHERE id=$1 AND workspace_id=(
+ SELECT id FROM cloud_workspaces WHERE owner_id=$2
+ AND (($3::uuid IS NULL AND kind='personal') OR (id=$3 AND kind='team'))
+ ) FOR NO KEY UPDATE`, project, actor, expected).Scan(&owner)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fail(409, "项目所属工作区已变更，请刷新后重试", nil)
+		}
+		if err != nil {
+			return err
+		}
+		var ownerJoined bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cloud_team_members WHERE team_id=w.id AND user_id=$3)
+ FROM cloud_workspaces w JOIN cloud_team_members m ON m.team_id=w.id
+ WHERE w.id=$1 AND w.kind='team' AND m.user_id=$2`, team, actor, owner).Scan(&ownerJoined)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errTeamDenied
+		}
+		if err != nil {
+			return err
+		}
+		if !ownerJoined {
+			return fail(400, "请先邀请项目负责人加入目标团队，或在原团队移交负责人", nil)
+		}
+		_, err = tx.Exec(ctx, "UPDATE cloud_projects SET workspace_id=$2 WHERE id=$1", project, team)
+		if uniqueError(err) == errExists {
+			return fail(409, "目标团队已有同名项目，请选择其他团队", nil)
+		}
+		return err
+	})
 }
 
 func (s *Store) removeTeamMember(ctx context.Context, actor, team, user string) error {

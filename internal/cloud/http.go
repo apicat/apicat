@@ -121,6 +121,7 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.GET("/api/cloud/projects", s.projects)
 	e.POST("/api/cloud/projects", s.projects)
 	e.GET("/api/cloud/projects/:id", s.project)
+	e.PUT("/api/cloud/projects/:id/workspace", s.moveProject)
 	e.PATCH("/api/cloud/projects/:id/visibility", s.changeVisibility)
 	e.GET("/api/cloud/projects/:id/raw/*", s.rawFile)
 	e.GET("/api/cloud/projects/:id/document", s.document)

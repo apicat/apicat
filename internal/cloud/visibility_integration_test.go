@@ -33,7 +33,7 @@ func testProjectVisibility(t *testing.T, handler http.Handler, request func(stri
 	for _, token := range []string{"", outsider} {
 		meta := request("GET", base, token, nil, 200)
 		var info projectInfo
-		if err := json.Unmarshal(meta, &info); err != nil || info.Visibility != "public" || info.CanReadHistory || info.CanPublish || info.CanManage {
+		if err := json.Unmarshal(meta, &info); err != nil || info.Visibility != "public" || info.CanReadHistory || info.CanPublish || info.CanManage || info.CanMove {
 			t.Fatalf("visitor metadata: %s", meta)
 		}
 		for _, suffix := range []string{"/document", "/source", "/operations", "/operations/listItems"} {

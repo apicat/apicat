@@ -74,20 +74,26 @@ func (s *Store) members(ctx context.Context, target invitationTarget) (membershi
 // handover or fail its authorization check after the new owner takes over.
 func (s *Store) changeRoster(ctx context.Context, actor string, target invitationTarget, change func(pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockTeamAccess(ctx, tx, target.TeamID, target.ProjectID); err != nil {
+		workspace, err := lockWorkspace(ctx, tx, target.TeamID, target.ProjectID)
+		if err != nil {
 			return err
 		}
-		query, id, denied := "SELECT true FROM cloud_projects WHERE id=$1 AND owner_id=$2 FOR SHARE", target.ProjectID, "需要项目管理权限"
+		var current bool
+		denied := "需要项目管理权限"
 		if target.TeamID != nil {
-			query, id, denied = "SELECT true FROM cloud_workspaces WHERE id=$1 AND owner_id=$2 AND kind='team'", target.TeamID, "需要团队负责人权限"
+			denied = "需要团队负责人权限"
+			err = tx.QueryRow(ctx, "SELECT true FROM cloud_workspaces WHERE id=$1 AND owner_id=$2 AND kind='team'", workspace, actor).Scan(&current)
+		} else {
+			err = tx.QueryRow(ctx, "SELECT workspace_id=$3 FROM cloud_projects WHERE id=$1 AND owner_id=$2 FOR SHARE", target.ProjectID, actor, workspace).Scan(&current)
 		}
-		var allowed bool
-		err := tx.QueryRow(ctx, query, id, actor).Scan(&allowed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fail(403, denied, nil)
 		}
 		if err != nil {
 			return err
+		}
+		if !current {
+			return fail(409, "项目所属工作区已变更，请刷新后重试", nil)
 		}
 		return change(tx)
 	})

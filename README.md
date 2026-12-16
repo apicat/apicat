@@ -142,7 +142,7 @@ For local development, copy [`.env.example`](.env.example) to `.env` in the repo
 
 Run `go run ./cmd/apicat-server` from the repository root. At startup the server reads an optional `.env` from its working directory. Existing environment variables take precedence. Restart the server after editing the file.
 
-After signing in, open **My projects**, click **Create project** and choose a personal or team workspace. Open **Connect & share** on the project page to copy the project link, the binding command or the agent command for a published document. Run the following commands from your local project root.
+After signing in, open **My projects**, click **Create project** and choose a personal or team workspace. Open **…** → **Connect & share** in the top right of the project page to copy the project link, the binding command or the agent command for a published document. Run the following commands from your local project root.
 
 ```bash
 apicat-cli login http://127.0.0.1:20318 you@example.com
@@ -162,9 +162,9 @@ Omit `--publish` to create and bind only. To use a specific spec directory for t
 
 ### Public and private projects
 
-New projects default to private. Existing projects also stay private after upgrading. Project owners can choose **Public project** at creation or click **Private** or **Public** next to the project name and confirm the change. Anyone with a public link can browse the latest endpoints and schemas without signing in. Only project members can browse revision history.
+New projects default to private. Existing projects also stay private after upgrading. Project owners can choose **Public project** at creation or open **…** → **Project visibility** on the project page to review the current setting and confirm a change. Anyone with a public link can browse the latest endpoints and schemas without signing in. Only project members can browse revision history.
 
-Give an agent the **Raw OpenAPI document** link from **Connect & share** on the project page to read the latest entry and its relative `$ref` files. The entry URL, `/api/cloud/projects/<project-id>/raw/openapi`, stays the same across publications. Switching back to private applies private access rules to subsequent requests for those links immediately. Using `apicat-cli read` still requires signing in to the instance.
+Give an agent the **Raw OpenAPI document** link from **…** → **Connect & share** on the project page to read the latest entry and its relative `$ref` files. The entry URL, `/api/cloud/projects/<project-id>/raw/openapi`, stays the same across publications. Switching back to private applies private access rules to subsequent requests for those links immediately. Using `apicat-cli read` still requires signing in to the instance.
 
 ### Pulling and merging documents
 
@@ -188,6 +188,8 @@ Open **My teams** after signing in to create a team. On the team page, open **Ma
 
 Members can create projects on the team page and become the owners of those projects. Team members can browse public team projects. Access to another member’s private project requires a separate project invitation, which grants read access by default. Team owners can read the latest documentation for projects they do not belong to under **Other team projects**. Revision history and publishing follow project membership and publishing permissions.
 
+Open an existing project, choose **…** → **Move project**, select a team you belong to and confirm. You can move your own personal projects and projects from teams you own. The project owner must also belong to the destination team, which must have no project with the same name. The project keeps its owner, members, invitations, visibility, revision history, document links and CLI bindings. The destination team owner takes over the right to view the latest revision and transfer project ownership.
+
 On the team page, the team owner can choose **Transfer ownership** beside any project and select an existing team member. The new owner can publish, manage members and change project visibility. The previous owner keeps publishing access until the new owner changes it. Existing document links, CLI bindings and revision history continue to work.
 
 In **Manage team members**, the team owner can choose **Remove from team** and confirm. Removal revokes the member’s access to private projects, revision history, publishing and management across that team, and invalidates their team and project invitations there. The team owner takes over any projects the departing member owns. To choose a different successor, transfer those projects first. The former member can still read the latest public documentation as a visitor. Rejoining the team requires new project grants to regain member access.
@@ -202,7 +204,7 @@ apicat-cli create orders --team "Commerce" --publish
 
 ### Members and dependency documentation
 
-From the project page, the owner can open **Manage members**, select **Invite members**, enter an email, and share the invitation link. Invitees sign in or register with that email and accept to gain read access. An active invitation allows registration even when public registration is closed. Links expire after seven days. Generating a replacement link or revoking a pending invitation invalidates the old link. Owners can grant or revoke publishing rights and remove members. Subsequent browser and CLI requests check the current membership.
+From the project page, the owner can open **…** → **Manage members**, select **Invite members**, enter an email, and share the invitation link. Invitees sign in or register with that email and accept to gain read access. An active invitation allows registration even when public registration is closed. Links expire after seven days. Generating a replacement link or revoking a pending invitation invalidates the old link. Owners can grant or revoke publishing rights and remove members. Subsequent browser and CLI requests check the current membership.
 
 From the root of an API consumer project, run:
 
@@ -217,7 +219,7 @@ Dependency aliases live in the project's `.apicat/setting.json` under `dependenc
 
 ### Revision history and restore
 
-Open **Version history** on the project page to see revisions, authors and publication times, newest first. Select a revision to browse its endpoints and schemas. Navigation and shareable URLs in a historical document stay on that revision. Read-only members can also browse history.
+Open **…** → **Version history** on the project page to see revisions, authors and publication times, newest first. Select a revision to browse its endpoints and schemas. Navigation and shareable URLs in a historical document stay on that revision. Read-only members can also browse history.
 
 Members with publish access can choose **Restore** on an earlier revision. For example, restoring revision 5 when revision 8 is current publishes revision 9, marked “Restored from revision 5”. All earlier revisions remain available. If someone publishes while the confirmation is open, review the refreshed history and confirm again. After a restore, the project page, `apicat-cli read` and the next `apicat-cli pull` all use the new revision.
 

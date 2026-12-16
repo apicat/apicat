@@ -16,27 +16,7 @@ import { Button } from '@/components/ui/button'
 import { useI18n } from '@/lib/i18n'
 import { useThemePreference } from '@/lib/use-theme-preference'
 import { cn } from '@/lib/utils'
-import type { ReactNode } from 'react'
-
-function Dropdown({ trigger, children }: { trigger: ReactNode; children: ReactNode }) {
-  return (
-    <Menu.Root>
-      <Menu.Trigger asChild>{trigger}</Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Content
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          className="z-50 min-w-40 max-w-[calc(100vw-2rem)] rounded-xl border bg-card p-1.5 shadow-lg"
-        >
-          {children}
-        </Menu.Content>
-      </Menu.Portal>
-    </Menu.Root>
-  )
-}
-const item =
-  'flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-hover'
+import { Dropdown, menuItem } from './Dropdown'
 
 function Preferences() {
   const { theme, setTheme } = useThemePreference()
@@ -57,7 +37,12 @@ function Preferences() {
       >
         <Menu.RadioGroup value={language}>
           {(['zh-CN', 'en', 'system'] as const).map((id) => (
-            <Menu.RadioItem key={id} value={id} onSelect={() => setLanguage(id)} className={item}>
+            <Menu.RadioItem
+              key={id}
+              value={id}
+              onSelect={() => setLanguage(id)}
+              className={menuItem}
+            >
               {id === 'system' ? t('跟随系统') : id === 'en' ? 'English' : '简体中文'}
               <Menu.ItemIndicator className="ml-auto">
                 <Check size={15} />
@@ -76,7 +61,7 @@ function Preferences() {
       >
         <Menu.RadioGroup value={theme} onValueChange={setTheme}>
           {themes.map(({ id, label, icon: Icon }) => (
-            <Menu.RadioItem className={item} key={id} value={id}>
+            <Menu.RadioItem className={menuItem} key={id} value={id}>
               <Icon size={16} />
               {label}
               <Menu.ItemIndicator className="ml-auto">
@@ -155,7 +140,7 @@ export function Navigation({ email, logout }: { email?: string; logout: () => vo
                   {email}
                 </Menu.Label>
                 <Menu.Separator className="my-1 border-t" />
-                <Menu.Item className={item} onSelect={logout}>
+                <Menu.Item className={menuItem} onSelect={logout}>
                   <LogOut size={16} />
                   {t('退出登录')}
                 </Menu.Item>

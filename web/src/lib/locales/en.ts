@@ -7,6 +7,28 @@ export const en = {
   '还没有账号？': 'New to apicat?',
   所属工作区: 'Workspace',
   个人工作区: 'Personal workspace',
+  转移项目: 'Move project',
+  '「{project}」当前属于「{workspace}」。': '{project} currently belongs to {workspace}.',
+  目标团队: 'Destination team',
+  选择目标团队: 'Select a team',
+  '暂无可选团队，请先创建或加入其他团队。':
+    'No teams available. Create or join another team first.',
+  '项目负责人、成员、邀请和可见性保持不变。历史版本、文档链接和 CLI 绑定继续有效。':
+    'The project keeps its owner, members, invitations, visibility and revision history. Existing links and CLI bindings still work.',
+  '目标团队负责人可查看最新版、更换项目负责人和再次转移项目。':
+    'The destination team owner can view the latest revision, transfer ownership and move the project again.',
+  '转移前，项目负责人也需加入目标团队。':
+    'The project owner must also join the destination team before the move.',
+  '你未加入此私有项目，转移后将无法继续查看。':
+    'You will lose access to this private project because you are not a project member.',
+  确认转移: 'Confirm move',
+  '项目已转移到「{team}」': 'Project moved to {team}',
+  只有当前工作区的负责人可以转移项目: 'Only the current workspace owner can move this project.',
+  '项目所属工作区已变更，请刷新后重试': 'The project has moved. Refresh the page and try again.',
+  '请先邀请项目负责人加入目标团队，或在原团队移交负责人':
+    'Invite the project owner to join the destination team or transfer ownership in the current team first.',
+  '目标团队已有同名项目，请选择其他团队':
+    'A project with this name already exists in the destination team. Select another team.',
   仅授权用户可访问: 'Only people with access can view this project',
   任何持有链接的人都能查看最新版: 'Anyone with the link can view the latest version',
   公开: 'Public',
@@ -23,6 +45,7 @@ export const en = {
   没有匹配的项目: 'No matching projects',
   清除筛选: 'Clear filters',
   连接与分享: 'Connect & share',
+  项目操作: 'Project actions',
   接口链接: 'Endpoint link',
   项目链接: 'Project link',
   打开源文件: 'Open source file',

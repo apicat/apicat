@@ -79,6 +79,7 @@ type projectInfo struct {
 	Revision            int64      `json:"revision"`
 	CanReadHistory      bool       `json:"canReadHistory"`
 	CanManage           bool       `json:"canManage"`
+	CanMove             bool       `json:"canMove"`
 	CanPublish          bool       `json:"canPublish"`
 	PublishedAt         *time.Time `json:"publishedAt,omitempty"`
 	lastPublishedByUser bool
@@ -183,7 +184,7 @@ func (s *Store) create(ctx context.Context, user, name, visibility string, teamI
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if teamID != nil {
-			if err := lockTeamAccess(ctx, tx, teamID, nil); err != nil {
+			if _, err := lockWorkspace(ctx, tx, teamID, nil); err != nil {
 				return err
 			}
 		}
@@ -191,7 +192,7 @@ func (s *Store) create(ctx context.Context, user, name, visibility string, teamI
  SELECT w.id,$2,$1,$3 FROM cloud_workspaces w
  WHERE ($4::uuid IS NULL AND w.kind='personal' AND w.owner_id=$1)
  OR (w.id=$4 AND w.kind='team' AND EXISTS (SELECT 1 FROM cloud_team_members m WHERE m.team_id=w.id AND m.user_id=$1))
- RETURNING id`, user, p.Name, visibility, teamID).Scan(&p.ID)
+ RETURNING id,(SELECT owner_id=$1 FROM cloud_workspaces WHERE id=workspace_id)`, user, p.Name, visibility, teamID).Scan(&p.ID, &p.CanMove)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errTeamDenied
 		}
@@ -204,7 +205,9 @@ func (s *Store) create(ctx context.Context, user, name, visibility string, teamI
 	return p, err
 }
 
-const projectSelect = `SELECT p.id,p.name,tm.team_id,CASE WHEN tm.user_id IS NOT NULL THEN w.name END,p.visibility,p.revision,m.user_id IS NOT NULL,coalesce(p.owner_id=$1,false),coalesce(m.can_publish,false),r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1 AND r.restored_from IS NULL,false)
+const projectSelect = `SELECT p.id,p.name,tm.team_id,CASE WHEN tm.user_id IS NOT NULL THEN w.name END,p.visibility,p.revision,
+ m.user_id IS NOT NULL,coalesce(p.owner_id=$1,false),coalesce(w.owner_id=$1,false),coalesce(m.can_publish,false),
+ r.published_at,coalesce(r.object_key,''),coalesce(r.author_id=$1 AND r.restored_from IS NULL,false)
  FROM cloud_projects p JOIN cloud_workspaces w ON p.workspace_id=w.id
  LEFT JOIN cloud_team_members tm ON tm.team_id=w.id AND tm.user_id=$1
  LEFT JOIN cloud_members m ON m.project_id=p.id AND m.user_id=$1
@@ -214,7 +217,7 @@ const workspaceAccess = `m.user_id IS NOT NULL OR w.owner_id=$1`
 
 func scanProject(row pgx.Row) (projectInfo, error) {
 	var p projectInfo
-	err := row.Scan(&p.ID, &p.Name, &p.TeamID, &p.TeamName, &p.Visibility, &p.Revision, &p.CanReadHistory, &p.CanManage, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
+	err := row.Scan(&p.ID, &p.Name, &p.TeamID, &p.TeamName, &p.Visibility, &p.Revision, &p.CanReadHistory, &p.CanManage, &p.CanMove, &p.CanPublish, &p.PublishedAt, &p.key, &p.lastPublishedByUser)
 	return p, err
 }
 func (s *Store) list(ctx context.Context, user string) ([]projectInfo, error) {
@@ -258,12 +261,13 @@ func (s *Store) setVisibility(ctx context.Context, owner, project, value string)
 func (s *Store) commit(ctx context.Context, user, id, key string, base int64, restoredFrom *int64) (publicationResult, error) {
 	var result publicationResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockTeamAccess(ctx, tx, nil, &id); err != nil {
+		workspace, err := lockWorkspace(ctx, tx, nil, &id)
+		if err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `UPDATE cloud_projects p SET revision=revision+1
-   WHERE id=$1 AND revision=$2 AND EXISTS(SELECT 1 FROM cloud_members WHERE project_id=p.id AND user_id=$3 AND can_publish)
-   RETURNING revision`, id, base, user).Scan(&result.Revision)
+		err = tx.QueryRow(ctx, `UPDATE cloud_projects p SET revision=revision+1
+   WHERE id=$1 AND revision=$2 AND workspace_id=$4 AND EXISTS(SELECT 1 FROM cloud_members WHERE project_id=p.id AND user_id=$3 AND can_publish)
+   RETURNING revision`, id, base, user, workspace).Scan(&result.Revision)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errConflict
 		}

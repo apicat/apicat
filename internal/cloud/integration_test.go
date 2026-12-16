@@ -245,6 +245,7 @@ func TestPrivatePublication(t *testing.T) {
 		testConcurrentTeamRemoval(t, store, owner, reader)
 	})
 	testProjectOwnership(t, store, request, accountFor, p.ID)
+	testProjectMove(t, store, request, accountFor)
 	testProjectVisibility(t, handler, request, reader, author, viewer, outsider)
 	testRevisionHistory(t, store, objects, request, owner, reader, author, viewer, outsider)
 	t.Run("CLI pull collaboration", func(t *testing.T) { testPullCollaboration(t, handler, store, owner, reader) })

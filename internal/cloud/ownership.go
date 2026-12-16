@@ -39,7 +39,7 @@ func (s *Store) transferProject(ctx context.Context, team, project, actor, expec
 		return errInvalid
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockTeamAccess(ctx, tx, &team, nil); err != nil {
+		if _, err := lockWorkspace(ctx, tx, &team, nil); err != nil {
 			return err
 		}
 		var current string

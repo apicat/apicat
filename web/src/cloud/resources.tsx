@@ -26,6 +26,19 @@ export function useResource<T>(path: string, refresh: number | string = 0, body?
     ? result
     : undefined
 }
+export function useTeamOptions() {
+  const result = useResource<{ id: string; name: string; owner: boolean }[]>('/cloud/teams')
+  const counts = new Map<string, number>()
+  for (const team of result?.data ?? []) {
+    counts.set(team.name, (counts.get(team.name) ?? 0) + 1)
+  }
+  const teams = result?.data?.map((team) => ({
+    ...team,
+    label: counts.get(team.name) === 1 ? team.name : team.name + ' · ' + team.id.slice(0, 8),
+  }))
+  return { teams, error: result?.error }
+}
+
 export function Feedback({ error }: { error?: Error }) {
   const { t, errorText } = useI18n()
   return (
