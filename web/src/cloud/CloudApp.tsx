@@ -1,6 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { ArrowRight, Eye, EyeOff } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { Feedback, useResource } from './resources'
 import { Projects } from './Projects'
 import { ProjectPage } from './ProjectPage'
@@ -8,6 +8,7 @@ import { Teams, TeamPage } from './Teams'
 import { RevisionHistory } from './RevisionHistory'
 import { Members, AcceptInvite } from './Members'
 import { Navigation } from './Navigation'
+import { PasswordField } from './PasswordField'
 import { WorkspaceArt } from './WorkspaceArt'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,7 +20,6 @@ const send = (data: unknown): RequestInit => ({ method: 'POST', body: JSON.strin
 
 function Login({ registration, invitation }: { registration: boolean; invitation?: string }) {
   const { t } = useI18n()
-  const [showPassword, setShowPassword] = useState(false)
   const [signup, setSignup] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error>()
@@ -56,37 +56,14 @@ function Login({ registration, invitation }: { registration: boolean; invitation
               placeholder="you@example.com"
             />
           </label>
-          <div className="grid gap-2">
-            <label className="font-medium" htmlFor="auth-password">
-              {t('密码')}
-            </label>
-            <div className="relative">
-              <Input
-                id="auth-password"
-                className="h-11 border-border-strong pr-12"
-                type={showPassword ? 'text' : 'password'}
-                name="password"
-                required
-                minLength={signup ? 10 : undefined}
-                autoComplete={signup ? 'new-password' : 'current-password'}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="absolute top-1.5 right-2 text-muted-foreground"
-                onClick={() => setShowPassword(!showPassword)}
-                aria-label={t(showPassword ? '隐藏密码' : '显示密码')}
-              >
-                {showPassword ? <EyeOff /> : <Eye />}
-              </Button>
-            </div>
-            {signup && (
-              <p className="text-xs text-muted-foreground">
-                {t('密码至少 10 个字符，最多 72 字节。')}
-              </p>
-            )}
-          </div>
+          <PasswordField
+            key={signup ? 'signup' : 'login'}
+            name="password"
+            label={t('密码')}
+            minLength={signup ? 10 : undefined}
+            autoComplete={signup ? 'new-password' : 'current-password'}
+            hint={signup ? t('密码至少 10 个字符，最多 72 字节。') : undefined}
+          />
           {error && <Feedback error={error} />}
           <Button className="mt-1 h-11 w-full" disabled={busy}>
             {t(signup ? '注册并登录' : '登录')}
@@ -102,7 +79,6 @@ function Login({ registration, invitation }: { registration: boolean; invitation
               onClick={() => {
                 setSignup(!signup)
                 setError(undefined)
-                setShowPassword(false)
               }}
             >
               {t(signup ? '登录' : '创建账号')}

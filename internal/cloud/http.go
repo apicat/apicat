@@ -98,6 +98,7 @@ func Handler(store *Store, objects *Objects, registration, secureCookie bool) (h
 	e.POST("/api/cloud/register", s.register, limit)
 	e.POST("/api/cloud/login", s.login, limit)
 	e.POST("/api/cloud/token", s.login, limit)
+	e.PUT("/api/cloud/password", s.changePassword, limit)
 	e.POST("/api/cloud/logout", s.logout)
 	e.GET("/api/cloud/session", func(c *echo.Context) error {
 		a, err := s.store.identity(c.Request().Context(), tokenFor(c))
@@ -190,7 +191,29 @@ func (s *service) login(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if c.Path() == "/api/cloud/token" {
+	return s.writeSession(c, token, c.Path() == "/api/cloud/token")
+}
+
+func (s *service) changePassword(c *echo.Context) error {
+	var input struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if err := decode(c, &input, 4096); err != nil {
+		return err
+	}
+	token, err := s.store.changePassword(c.Request().Context(), tokenFor(c), input.CurrentPassword, input.NewPassword)
+	if errors.Is(err, errLogin) {
+		return fail(401, "会话已过期，请刷新页面", nil)
+	}
+	if err != nil {
+		return err
+	}
+	return s.writeSession(c, token, strings.HasPrefix(c.Request().Header.Get("Authorization"), "Bearer "))
+}
+
+func (s *service) writeSession(c *echo.Context, token string, bearer bool) error {
+	if bearer {
 		return c.JSON(200, map[string]string{"token": token})
 	}
 	http.SetCookie(c.Response(), &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds())})

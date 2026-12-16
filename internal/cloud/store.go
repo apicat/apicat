@@ -101,9 +101,13 @@ func normalizeEmail(value string) (string, error) {
 	}
 	return email, nil
 }
+func validPassword(password string) bool {
+	return len(password) <= 72 && utf8.RuneCountInString(password) >= 10
+}
+
 func (s *Store) register(ctx context.Context, email, password, invite string) error {
 	email, err := normalizeEmail(email)
-	if err != nil || utf8.RuneCountInString(password) < 10 || len(password) > 72 {
+	if err != nil || !validPassword(password) {
 		return errInvalid
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -136,6 +140,15 @@ func (s *Store) register(ctx context.Context, email, password, invite string) er
 
 const sessionTTL = 7 * 24 * time.Hour
 
+func newSessionToken() (string, [32]byte, error) {
+	var buf [32]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", [32]byte{}, err
+	}
+	token := hex.EncodeToString(buf[:])
+	return token, sha256.Sum256([]byte(token)), nil
+}
+
 func (s *Store) login(ctx context.Context, email, password string) (string, error) {
 	var id string
 	var hash []byte
@@ -146,30 +159,104 @@ func (s *Store) login(ctx context.Context, email, password string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil {
+	if len(password) > 72 || bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil {
 		return "", errLogin
 	}
-	var buf [32]byte
-	if _, err := rand.Read(buf[:]); err != nil {
+	return s.startSession(ctx, id, hash)
+}
+
+// Serialize only the insert with password changes. If the password changed
+// during bcrypt verification, the old hash must never grant a new session.
+func (s *Store) startSession(ctx context.Context, id string, verifiedHash []byte) (string, error) {
+	token, digest, err := newSessionToken()
+	if err != nil {
 		return "", err
 	}
-	token := hex.EncodeToString(buf[:])
-	sum := sha256.Sum256([]byte(token))
-	_, err = s.pool.Exec(ctx, "INSERT INTO cloud_sessions(digest,user_id,expires_at) VALUES($1,$2,$3)", sum[:], id, time.Now().Add(sessionTTL))
-	return token, err
+	tag, err := s.pool.Exec(ctx, `INSERT INTO cloud_sessions(digest,user_id,expires_at)
+ SELECT $1,id,$2 FROM cloud_users WHERE id=$3 AND password_hash=$4 FOR SHARE`, digest[:], time.Now().Add(sessionTTL), id, verifiedHash)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", errLogin
+	}
+	return token, nil
 }
+
+const activeSession = ` FROM cloud_sessions s JOIN cloud_users u ON u.id=s.user_id
+ WHERE s.digest=$1 AND s.expires_at>now()`
+
 func (s *Store) identity(ctx context.Context, token string) (account, error) {
 	var a account
 	if len(token) != 64 {
 		return a, errLogin
 	}
 	digest := sha256.Sum256([]byte(token))
-	err := s.pool.QueryRow(ctx, "SELECT u.id,u.email FROM cloud_sessions s JOIN cloud_users u ON u.id=s.user_id WHERE s.digest=$1 AND s.expires_at>now()", digest[:]).Scan(&a.ID, &a.Email)
+	err := s.pool.QueryRow(ctx, "SELECT u.id,u.email"+activeSession, digest[:]).Scan(&a.ID, &a.Email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = errLogin
 	}
 	return a, err
 }
+
+func (s *Store) changePassword(ctx context.Context, token, current, next string) (string, error) {
+	if len(token) != 64 {
+		return "", errLogin
+	}
+	digest := sha256.Sum256([]byte(token))
+	var id string
+	var hash []byte
+	err := s.pool.QueryRow(ctx, "SELECT u.id,u.password_hash"+activeSession, digest[:]).Scan(&id, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errLogin
+	}
+	if err != nil {
+		return "", err
+	}
+	if !validPassword(next) {
+		return "", fail(400, "密码至少 10 个字符，最多 72 字节。", nil)
+	}
+	if len(current) > 72 || bcrypt.CompareHashAndPassword(hash, []byte(current)) != nil {
+		return "", fail(403, "当前密码不正确", nil)
+	}
+	if current == next {
+		return "", fail(400, "新密码不能与当前密码相同", nil)
+	}
+	nextHash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	newToken, newDigest, err := newSessionToken()
+	if err != nil {
+		return "", err
+	}
+	// Recheck both the verified hash and session after bcrypt. Rotate this
+	// session and revoke all others in the same transaction as the change.
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE cloud_users SET password_hash=$3 WHERE id=$1 AND password_hash=$2", id, hash, nextHash)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errLogin
+		}
+		tag, err = tx.Exec(ctx, `UPDATE cloud_sessions SET digest=$3,expires_at=$4
+ WHERE user_id=$1 AND digest=$2 AND expires_at>now()`, id, digest[:], newDigest[:], time.Now().Add(sessionTTL))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errLogin
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM cloud_sessions WHERE user_id=$1 AND digest<>$2", id, newDigest[:])
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return newToken, nil
+}
+
 func validVisibility(value string) bool {
 	return value == "private" || value == "public"
 }

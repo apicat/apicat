@@ -160,6 +160,12 @@ Omit `--publish` to create and bind only. To use a specific spec directory for t
 
 `publish [spec-directory]` collects the entry file and its relative YAML/JSON references, up to 512 files and 8 MiB of source in total. The client and server validate the snapshot. Refresh the project page after publication. Bindings live in the project's `.apicat/setting.json`. Login and revision state live under the user's `.apicat/cloud/` directory. Use `login <server-url> <email> --password-stdin` to read a password from standard input. Remote instances use HTTPS.
 
+### Change your password
+
+After signing in, click your avatar in the upper right and choose **Change password**. Enter your current password, enter the new password twice and click **Save password**. Choose a different password with at least 10 characters and at most 72 UTF-8 bytes.
+
+This browser stays signed in. Other browsers and the CLI need to sign in again. Run `apicat-cli login <server-url> <email>` with your new password to resume using your existing project bindings.
+
 ### Public and private projects
 
 New projects default to private. Existing projects also stay private after upgrading. Project owners can choose **Public project** at creation or open **…** → **Project visibility** on the project page to review the current setting and confirm a change. Anyone with a public link can browse the latest endpoints and schemas without signing in. Only project members can browse revision history.

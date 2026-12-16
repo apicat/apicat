@@ -1,8 +1,10 @@
+import { useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
   Check,
   ChevronDown,
   Folders,
+  KeyRound,
   Languages,
   LogOut,
   Monitor,
@@ -17,6 +19,7 @@ import { useI18n } from '@/lib/i18n'
 import { useThemePreference } from '@/lib/use-theme-preference'
 import { cn } from '@/lib/utils'
 import { Dropdown, menuItem } from './Dropdown'
+import { ChangePassword } from './ChangePassword'
 
 function Preferences() {
   const { theme, setTheme } = useThemePreference()
@@ -78,6 +81,8 @@ function Preferences() {
 export function Navigation({ email, logout }: { email?: string; logout: () => void }) {
   const { t } = useI18n()
   const { pathname } = useLocation()
+  const accountButton = useRef<HTMLButtonElement>(null)
+  const [changingPassword, setChangingPassword] = useState(false)
   const team = pathname.startsWith('/teams')
   return (
     <header className={cn('relative z-10', email && 'border-b bg-card')}>
@@ -124,8 +129,12 @@ export function Navigation({ email, logout }: { email?: string; logout: () => vo
             <>
               <span className="mx-3 hidden h-5 w-px bg-border sm:block" />
               <Dropdown
+                onCloseAutoFocus={(event) => {
+                  if (changingPassword) event.preventDefault()
+                }}
                 trigger={
                   <button
+                    ref={accountButton}
                     aria-label={email}
                     className="ml-1 flex items-center gap-2 rounded-full sm:ml-0"
                   >
@@ -140,11 +149,22 @@ export function Navigation({ email, logout }: { email?: string; logout: () => vo
                   {email}
                 </Menu.Label>
                 <Menu.Separator className="my-1 border-t" />
+                <Menu.Item className={menuItem} onSelect={() => setChangingPassword(true)}>
+                  <KeyRound size={16} />
+                  {t('修改密码')}
+                </Menu.Item>
                 <Menu.Item className={menuItem} onSelect={logout}>
                   <LogOut size={16} />
                   {t('退出登录')}
                 </Menu.Item>
               </Dropdown>
+              {changingPassword && (
+                <ChangePassword
+                  email={email}
+                  onClose={() => setChangingPassword(false)}
+                  restoreFocus={() => accountButton.current?.focus()}
+                />
+              )}
             </>
           )}
         </div>
