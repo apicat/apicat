@@ -2,7 +2,16 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { CopyableCode } from '@/components/copyable-code'
+import { ArrowLeft, Crown, Mail, MailPlus, UserPlus } from 'lucide-react'
+import { Code } from '@/components/docs'
+import {
+  Dialog,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog'
 import { api } from '@/lib/api'
 import { asError, useI18n } from '@/lib/i18n'
 import { Feedback, useResource } from './resources'
@@ -24,6 +33,7 @@ function MemberRoster({ base, team }: { base: string; team: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error>()
   const [invitation, setInvitation] = useState<{ url: string; email: string }>()
+  const [inviting, setInviting] = useState(false)
   const [removing, setRemoving] = useState('')
   async function change(action: () => Promise<void>) {
     setBusy(true)
@@ -52,46 +62,98 @@ function MemberRoster({ base, team }: { base: string; team: boolean }) {
     })
   }
   return (
-    <section className="mx-auto max-w-3xl space-y-6">
-      <Link className="text-sm text-muted-foreground underline" to={base}>
+    <section className="mx-auto max-w-4xl space-y-7 py-8 sm:py-12">
+      <Link className="cloud-back" to={base}>
+        <ArrowLeft size={15} />
         {t(team ? '返回团队' : '返回项目')}
       </Link>
-      <h1 className="text-2xl font-semibold">{t(team ? '管理团队成员' : '管理成员')}</h1>
-      {error && <Feedback error={error} />}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="cloud-title">{t(team ? '管理团队成员' : '管理成员')}</h1>
+        <Dialog
+          open={inviting}
+          onOpenChange={(open) => {
+            if (busy) return
+            setError(undefined)
+            setInvitation(undefined)
+            setInviting(open)
+          }}
+        >
+          <DialogTrigger asChild>
+            <Button disabled={busy || !roster?.data}>
+              <UserPlus />
+              {t('邀请成员')}
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-md" showCloseButton={!busy}>
+            <DialogHeader>
+              <DialogTitle>{t('邀请成员')}</DialogTitle>
+              <DialogDescription>
+                {t(
+                  team
+                    ? '团队邀请 7 天内有效。私有项目需单独邀请。'
+                    : '接受邀请后默认为只读。邀请链接 7 天内有效。',
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            {invitation ? (
+              <div
+                role="status"
+                className="grid min-w-0 gap-3 [&_pre]:whitespace-pre-wrap [&_pre]:break-all"
+              >
+                <Code
+                  label={t('将链接发给 {email}', { email: invitation.email })}
+                  value={invitation.url}
+                />
+              </div>
+            ) : (
+              <form onSubmit={invite} className="grid gap-5">
+                <label className="grid gap-2 font-medium">
+                  {t('受邀邮箱')}
+                  <Input
+                    required
+                    type="email"
+                    name="email"
+                    autoComplete="off"
+                    placeholder="name@example.com"
+                  />
+                </label>
+                {error && <Feedback error={error} />}
+                <Button disabled={busy}>
+                  <MailPlus />
+                  {t('生成邀请链接')}
+                </Button>
+              </form>
+            )}
+          </DialogContent>
+        </Dialog>
+      </div>
+      {error && !inviting && <Feedback error={error} />}
       {!roster?.data ? (
         <Feedback error={roster?.error} />
       ) : (
         <>
-          <form onSubmit={invite} className="space-y-4 rounded-xl border bg-card p-5">
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="grid flex-1 gap-2 text-sm">
-                {t('受邀邮箱')}
-                <Input required type="email" name="email" autoComplete="off" />
-              </label>
-              <Button disabled={busy}>{t('生成邀请链接')}</Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                team
-                  ? '团队邀请 7 天内有效。私有项目需单独邀请。'
-                  : '接受邀请后默认为只读。邀请链接 7 天内有效。',
-              )}
-            </p>
-            {invitation && (
-              <div role="status" className="space-y-1 text-sm">
-                <p>{t('将链接发给 {email}', { email: invitation.email })}</p>
-                <CopyableCode value={invitation.url} />
-              </div>
-            )}
-          </form>
           <section>
             <h2 className="mb-3 font-semibold">{t(team ? '团队成员' : '项目成员')}</h2>
-            <ul className="divide-y rounded-xl border bg-card">
+            <ul className="cloud-surface divide-y">
               {roster.data.members.map((m) => (
-                <li key={m.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
-                  <span className="min-w-0 flex-1 break-all">{m.email}</span>
+                <li
+                  key={m.id}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-2 p-4 text-sm sm:px-5"
+                >
+                  <div className="flex min-w-0 basis-full items-center gap-3 sm:flex-1">
+                    <span
+                      className="grid size-8 shrink-0 place-items-center rounded-full bg-muted font-semibold text-secondary-text"
+                      aria-hidden="true"
+                    >
+                      {Array.from(m.email)[0]?.toUpperCase()}
+                    </span>
+                    <span className="break-all">{m.email}</span>
+                  </div>
                   {m.owner ? (
-                    <span>{t(team ? '团队负责人' : '项目负责人')}</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-selected px-2.5 py-1.5 text-xs text-brand-text">
+                      <Crown size={14} />
+                      {t(team ? '团队负责人' : '项目负责人')}
+                    </span>
                   ) : team ? (
                     <span>{t('成员')}</span>
                   ) : (
@@ -118,7 +180,7 @@ function MemberRoster({ base, team }: { base: string; team: boolean }) {
                     (removing === m.id ? (
                       <>
                         {team && (
-                          <p className="basis-full text-muted-foreground">
+                          <p className="basis-full break-words bg-muted p-3 text-secondary-text">
                             {t(
                               '移出 {email} 后，将收回该成员在本团队所有项目的权限，发给该成员的旧邀请也将失效。其负责的团队项目将由你接管。',
                               { email: m.email },
@@ -153,6 +215,7 @@ function MemberRoster({ base, team }: { base: string; team: boolean }) {
                       <Button
                         size="sm"
                         variant="ghost"
+                        className="text-muted-foreground hover:bg-danger/5 hover:text-danger"
                         disabled={busy}
                         onClick={() => setRemoving(m.id)}
                       >
@@ -166,10 +229,16 @@ function MemberRoster({ base, team }: { base: string; team: boolean }) {
           {roster.data.invitations.length > 0 && (
             <section>
               <h2 className="mb-3 font-semibold">{t('待接受的邀请')}</h2>
-              <ul className="divide-y rounded-xl border bg-card">
+              <ul className="cloud-surface divide-y">
                 {roster.data.invitations.map((i) => (
-                  <li key={i.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
-                    <span className="min-w-0 flex-1 break-all">{i.email}</span>
+                  <li
+                    key={i.id}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 p-4 text-sm sm:px-5"
+                  >
+                    <span className="flex min-w-0 basis-full items-center gap-3 break-all sm:flex-1">
+                      <Mail className="shrink-0 text-muted-foreground" size={16} />
+                      {i.email}
+                    </span>
                     <span className="text-muted-foreground">
                       {t('{date} 到期', { date: new Date(i.expiresAt).toLocaleDateString(locale) })}
                     </span>
@@ -226,7 +295,10 @@ export function AcceptInvite({ token, email }: { token: string; email: string })
     }
   }
   return (
-    <section className="mx-auto mt-12 max-w-md space-y-4 rounded-xl border bg-card p-6">
+    <section className="cloud-surface mx-auto mt-16 max-w-md space-y-4 break-words p-8">
+      <span className="grid size-12 place-items-center rounded-xl bg-selected text-brand-text">
+        <MailPlus />
+      </span>
       <h1 className="text-xl font-semibold">
         {t(preview?.data?.kind === 'team' ? '团队邀请' : preview?.data ? '项目邀请' : '邀请')}
       </h1>
@@ -242,7 +314,7 @@ export function AcceptInvite({ token, email }: { token: string; email: string })
               {t('加入团队后可创建项目。访问其他私有项目需单独邀请。')}
             </p>
           )}
-          <Button onClick={accept} disabled={busy}>
+          <Button className="w-full" onClick={accept} disabled={busy}>
             {t('接受邀请')}
           </Button>
         </>

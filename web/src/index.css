@@ -268,3 +268,117 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Cloud shares the workbench's brand and semantic colors. */
+html[data-apicat-cloud] {
+  --background: #f8f9fb;
+  --muted: #f4f5f7;
+  --border: #e4e6eb;
+  --border-strong: #cdd1d9;
+  --muted-foreground: #667085;
+  --text-secondary: #475162;
+  --hover: #f2f4f7;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.035);
+  --diagram-paper: #fffdfa;
+  --diagram-shade: #e1e5ec;
+  --diagram-edge: #a0a9b7;
+  --diagram-wash: #fff1d9;
+}
+html.dark[data-apicat-cloud] {
+  --background: #101216;
+  --app: #15181e;
+  --card: #191c22;
+  --secondary: #23272e;
+  --muted: #21252d;
+  --muted-foreground: #a2acbc;
+  --text-secondary: #c8cdd7;
+  --hover: #262b34;
+  --border: #2d323c;
+  --border-strong: #444b58;
+  --selected: #392c1c;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.1);
+  --diagram-paper: #2b303c;
+  --diagram-shade: #1a1d24;
+  --diagram-edge: #626d80;
+  --diagram-wash: #382817;
+}
+[data-apicat-cloud] .brand-wordmark {
+  width: 100px;
+}
+[data-apicat-cloud] [data-slot='dialog-content'] {
+  background: var(--card);
+  border-radius: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+[data-apicat-cloud] [data-slot='dialog-title'] {
+  line-height: 1.35;
+  padding-right: 1.25rem;
+}
+[data-apicat-cloud] [data-slot='dialog-overlay'] {
+  background: rgb(9 13 20 / 0.42);
+  backdrop-filter: blur(3px);
+}
+[data-apicat-cloud] [data-slot='button'][data-variant='default'] {
+  font-weight: 600;
+  box-shadow:
+    inset 0 0 0 1px rgb(126 60 0 / 0.1),
+    0 1px 2px rgb(16 24 40 / 0.06);
+}
+.cloud-width {
+  @apply mx-auto w-full max-w-[1360px] px-4 sm:px-8 lg:px-12;
+}
+.cloud-page {
+  @apply mx-auto max-w-[1120px] space-y-7 py-8 sm:py-12;
+}
+.cloud-title {
+  @apply text-[26px] leading-tight font-semibold tracking-tight text-balance sm:text-[30px];
+  overflow-wrap: anywhere;
+}
+.cloud-surface {
+  @apply rounded-xl border bg-card shadow-panel;
+}
+.cloud-back {
+  @apply inline-flex max-w-full items-center gap-2 text-sm text-muted-foreground hover:text-foreground;
+  overflow-wrap: anywhere;
+}
+[data-apicat-cloud] body:has(.cloud-auth) {
+  background: var(--card);
+}
+.cloud-auth {
+  min-height: calc(100dvh - 68px);
+}
+.cloud-illustration {
+  position: absolute;
+  inset: 16px 16px 16px 50%;
+  min-height: 480px;
+  border-radius: 22px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 65% 32%, var(--diagram-wash), transparent 78%), var(--background);
+}
+.cloud-illustration::before {
+  position: absolute;
+  content: '';
+  inset: 0;
+  opacity: 0.42;
+  background: radial-gradient(var(--diagram-edge) 0.75px, transparent 1px) center / 18px 18px;
+  mask-image: radial-gradient(ellipse, #000 35%, transparent 84%);
+}
+.cloud-illustration svg {
+  position: relative;
+  max-height: 76vh;
+}
+.cloud-summary {
+  @apply flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-2 font-semibold hover:bg-hover;
+}
+.cloud-summary::-webkit-details-marker {
+  display: none;
+}
+.cloud-summary svg {
+  @apply shrink-0 text-muted-foreground;
+}
+details:not([open]) > .cloud-summary svg {
+  transform: rotate(-90deg);
+}

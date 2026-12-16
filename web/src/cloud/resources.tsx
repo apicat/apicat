@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useI18n, asError } from '@/lib/i18n'
 export function useResource<T>(path: string, refresh: number | string = 0, body?: string) {
@@ -30,9 +31,20 @@ export function Feedback({ error }: { error?: Error }) {
   return (
     <p
       role={error ? 'alert' : 'status'}
-      className={error ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}
+      className={
+        error
+          ? 'break-words rounded-md border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive'
+          : 'flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground'
+      }
     >
-      {error ? errorText(error) : t('正在加载文档…')}
+      {error ? (
+        errorText(error)
+      ) : (
+        <>
+          <LoaderCircle size={16} className="animate-spin" />
+          {t('正在加载…')}
+        </>
+      )}
     </p>
   )
 }

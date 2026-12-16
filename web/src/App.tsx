@@ -1,3 +1,4 @@
+import { useThemePreference } from '@/lib/use-theme-preference'
 import { lintSummary } from '@/lib/lint-messages'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { useI18n, asError } from '@/lib/i18n'
@@ -73,37 +74,6 @@ function uniqueEndpoints(doc: APIDoc) {
       (doc.TagGroups || []).flatMap((g) => g.Endpoints || []).map((e) => [e.Method + e.Path, e]),
     ).values(),
   ]
-}
-function useThemePreference() {
-  const [theme, setTheme] = useState(() => {
-    try {
-      return localStorage.getItem('apicat-theme') || 'system'
-    } catch {
-      return 'system'
-    }
-  })
-  useEffect(() => {
-    const system = matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      document.documentElement.classList.toggle(
-        'dark',
-        theme === 'dark' || (theme === 'system' && system.matches),
-      )
-      const active = document.documentElement.classList.contains('dark') ? 'dark' : 'light'
-      document.querySelectorAll<HTMLLinkElement>('[data-icon-theme]').forEach((icon) => {
-        icon.media = icon.dataset.iconTheme === active ? 'all' : 'not all'
-      })
-    }
-    apply()
-    system.addEventListener('change', apply)
-    try {
-      localStorage.setItem('apicat-theme', theme)
-    } catch {
-      /* unavailable storage */
-    }
-    return () => system.removeEventListener('change', apply)
-  }, [theme])
-  return { theme, setTheme }
 }
 function Theme({ theme, setTheme }: ReturnType<typeof useThemePreference>) {
   const { t } = useI18n()

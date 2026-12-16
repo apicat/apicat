@@ -142,7 +142,7 @@ For local development, copy [`.env.example`](.env.example) to `.env` in the repo
 
 Run `go run ./cmd/apicat-server` from the repository root. At startup the server reads an optional `.env` from its working directory. Existing environment variables take precedence. Restart the server after editing the file.
 
-Register, sign in and create a project in the browser. Run these commands from the root of your local project, using the binding command shown on the project page.
+After signing in, open **My projects**, click **Create project** and choose a personal or team workspace. Open **Connect & share** on the project page to copy the project link, the binding command or the agent command for a published document. Run the following commands from your local project root.
 
 ```bash
 apicat-cli login http://127.0.0.1:20318 you@example.com
@@ -162,9 +162,9 @@ Omit `--publish` to create and bind only. To use a specific spec directory for t
 
 ### Public and private projects
 
-New projects default to private. Existing projects also stay private after upgrading. Project owners can choose **Public project** at creation or select **Make public** or **Make private** on the project page. Anyone with a public link can browse the latest endpoints and schemas without signing in. Only project members can browse revision history.
+New projects default to private. Existing projects also stay private after upgrading. Project owners can choose **Public project** at creation or click **Private** or **Public** next to the project name and confirm the change. Anyone with a public link can browse the latest endpoints and schemas without signing in. Only project members can browse revision history.
 
-Give an agent the **Raw OpenAPI document** link from the project page to read the latest entry and its relative `$ref` files. The entry URL, `/api/cloud/projects/<project-id>/raw/openapi`, stays the same across publications. Switching back to private applies private access rules to subsequent requests for those links immediately. Using `apicat-cli read` still requires signing in to the instance.
+Give an agent the **Raw OpenAPI document** link from **Connect & share** on the project page to read the latest entry and its relative `$ref` files. The entry URL, `/api/cloud/projects/<project-id>/raw/openapi`, stays the same across publications. Switching back to private applies private access rules to subsequent requests for those links immediately. Using `apicat-cli read` still requires signing in to the instance.
 
 ### Pulling and merging documents
 
@@ -184,7 +184,7 @@ Run `pull --continue` only when prompted. It validates the merged document and r
 
 ### Team workspaces
 
-Open **My teams** after signing in to create a team. On the team page, open **Manage team members**, enter an email address and share the invitation link. Links expire after seven days. Issuing a new link for the same email replaces the previous one. The team owner can revoke pending invitations. Invited users can register with the matching email when open registration is disabled.
+Open **My teams** after signing in to create a team. On the team page, open **Manage team members**, select **Invite members**, enter an email address and share the invitation link. Links expire after seven days. Issuing a new link for the same email replaces the previous one. The team owner can revoke pending invitations. Invited users can register with the matching email when open registration is disabled.
 
 Members can create projects on the team page and become the owners of those projects. Team members can browse public team projects. Access to another member’s private project requires a separate project invitation, which grants read access by default. Team owners can read the latest documentation for projects they do not belong to under **Other team projects**. Revision history and publishing follow project membership and publishing permissions.
 
@@ -202,7 +202,7 @@ apicat-cli create orders --team "Commerce" --publish
 
 ### Members and dependency documentation
 
-From the project page, the owner can open **Manage members**, enter an email, and share the invitation link. Invitees sign in or register with that email and accept to gain read access. An active invitation allows registration even when public registration is closed. Links expire after seven days. Generating a replacement link or revoking a pending invitation invalidates the old link. Owners can grant or revoke publishing rights and remove members. Subsequent browser and CLI requests check the current membership.
+From the project page, the owner can open **Manage members**, select **Invite members**, enter an email, and share the invitation link. Invitees sign in or register with that email and accept to gain read access. An active invitation allows registration even when public registration is closed. Links expire after seven days. Generating a replacement link or revoking a pending invitation invalidates the old link. Owners can grant or revoke publishing rights and remove members. Subsequent browser and CLI requests check the current membership.
 
 From the root of an API consumer project, run:
 

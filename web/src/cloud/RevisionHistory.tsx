@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, History, RotateCcw } from 'lucide-react'
+import { ArrowLeft, GitCommitHorizontal, RotateCcw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -48,20 +48,15 @@ function HistoryPageView({ projectId }: { projectId: string }) {
   const [restored, setRestored] = useState<number>()
   const data = page?.data
   return (
-    <section className="mx-auto max-w-4xl space-y-5">
-      <Link
-        className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:underline"
-        to={path}
-      >
-        <ArrowLeft size={16} /> {data?.project.name ?? t('返回项目')}
+    <section className="mx-auto max-w-4xl space-y-7 py-8 sm:py-12">
+      <Link className="cloud-back" to={path}>
+        <ArrowLeft size={16} className="shrink-0" />{' '}
+        <span>{data?.project.name ?? t('返回项目')}</span>
       </Link>
-      <h1 className="flex items-center gap-3 text-2xl font-semibold">
-        <History size={24} />
-        {t('版本历史')}
-      </h1>
+      <h1 className="cloud-title">{t('版本历史')}</h1>
       {error && <Feedback error={error} />}
       {restored !== undefined && (
-        <p role="status" className="text-sm">
+        <p role="status" className="text-sm text-success">
           {t('已恢复并生成第 {revision} 版', { revision: restored })}
         </p>
       )}
@@ -74,30 +69,35 @@ function HistoryPageView({ projectId }: { projectId: string }) {
               {t(data.project.revision ? '没有更早的版本' : '项目尚未发布文档')}
             </p>
           ) : (
-            <ol className="divide-y rounded-xl border bg-card">
+            <ol className="cloud-surface divide-y">
               {data.revisions.map((r) => (
                 <li
                   key={r.revision}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
+                  className="group relative flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-5 first:rounded-t-xl last:rounded-b-xl hover:bg-hover sm:px-6"
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <span className="hidden size-9 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground sm:grid">
+                    <GitCommitHorizontal size={20} />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
-                        className="font-semibold hover:underline"
+                        className="font-semibold after:absolute after:inset-0 group-hover:text-brand-text"
                         to={path + '/revisions/' + r.revision}
                       >
                         {t('第 {revision} 版', { revision: r.revision })}
                       </Link>
                       {r.revision === data.project.revision && (
-                        <Badge variant="outline">{t('最新版')}</Badge>
+                        <Badge className="border-success/15 bg-success/10 text-success">
+                          {t('最新版')}
+                        </Badge>
                       )}
                       {r.restoredFrom !== undefined && (
-                        <span className="text-sm text-muted-foreground">
+                        <span className="text-[13px] text-muted-foreground">
                           {t('恢复自第 {revision} 版', { revision: r.restoredFrom })}
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                    <div className="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
                       <span className="break-all">{r.author}</span>
                       <time dateTime={r.publishedAt}>
                         {new Date(r.publishedAt).toLocaleString(locale)}
@@ -128,12 +128,15 @@ function HistoryPageView({ projectId }: { projectId: string }) {
           )}
           <nav className="flex items-center gap-4 text-sm">
             {before && (
-              <Link className="underline" to={path + '/history'}>
+              <Link className="font-medium text-brand-text hover:underline" to={path + '/history'}>
                 {t('最新记录')}
               </Link>
             )}
             {data.nextBefore && (
-              <Link className="underline" to={path + '/history?before=' + data.nextBefore}>
+              <Link
+                className="font-medium text-brand-text hover:underline"
+                to={path + '/history?before=' + data.nextBefore}
+              >
                 {t('更早的版本')}
               </Link>
             )}
@@ -184,7 +187,12 @@ function RestoreButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={t('恢复第 {revision} 版', { revision })}>
+        <Button
+          variant="outline"
+          className="relative"
+          size="sm"
+          aria-label={t('恢复第 {revision} 版', { revision })}
+        >
           <RotateCcw size={15} />
           {t('恢复此版')}
         </Button>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronDown, Globe2, LockKeyhole } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,6 +15,18 @@ import { asError, useI18n } from '@/lib/i18n'
 import { Feedback } from './resources'
 
 export type Visibility = 'private' | 'public'
+
+export function VisibilityLabel({ visibility }: { visibility: Visibility }) {
+  const { t } = useI18n()
+  const isPublic = visibility === 'public'
+  const Icon = isPublic ? Globe2 : LockKeyhole
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-secondary-text">
+      <Icon size={13} />
+      {t(isPublic ? '公开' : '私有')}
+    </span>
+  )
+}
 
 export function ProjectVisibility({
   id,
@@ -57,8 +70,9 @@ export function ProjectVisibility({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          {label}
+        <Button variant="outline" size="sm" aria-label={label} title={label}>
+          <VisibilityLabel visibility={visibility} />
+          <ChevronDown className="size-3.5 text-muted-foreground" />
         </Button>
       </DialogTrigger>
       <DialogContent>

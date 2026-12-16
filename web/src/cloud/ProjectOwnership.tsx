@@ -38,7 +38,7 @@ export function ProjectOwnership({
       }}
     >
       <DialogTrigger asChild>
-        <Button className="mr-3" size="sm" variant="outline" aria-label={title}>
+        <Button className="text-secondary-text" size="sm" variant="outline" aria-label={title}>
           {t('移交负责人')}
         </Button>
       </DialogTrigger>
